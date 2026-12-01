@@ -5,7 +5,6 @@ import {
   Boxes,
   History,
   Loader2,
-  Package,
   PlusCircle,
   Search,
   SlidersHorizontal,
@@ -20,6 +19,7 @@ import {
   fetchProductsWithSizes,
 } from '../services/productsService'
 import { EmptyState } from '../components/ui/EmptyState'
+import { ProductImage } from '../components/products/ProductImage'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { Modal } from '../components/ui/Modal'
 import { Pagination } from '../components/ui/Pagination'
@@ -345,17 +345,11 @@ export function InventoryPage() {
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-neutral-800 bg-[#111111]">
-                            {row.image_url ? (
-                              <img
-                                src={row.image_url}
-                                alt={row.product_name}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-neutral-600">
-                                <Package className="h-4 w-4" />
-                              </div>
-                            )}
+                            <ProductImage
+                              src={row.image_url}
+                              alt={row.product_name}
+                              iconClassName="h-4 w-4"
+                            />
                           </div>
                           <div>
                             <Link

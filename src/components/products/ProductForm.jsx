@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ImagePlus, Layers, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import { COMMON_KIDS_SIZES, PRODUCT_CATEGORIES } from '../../lib/constants'
-import { uploadProductImage } from '../../services/productsService'
+import { resolveProductImageUrl, uploadProductImage } from '../../services/productsService'
 import { getErrorMessage } from '../../lib/supabase'
 import { useToast } from '../../context/ToastContext'
 
@@ -52,10 +52,21 @@ export function ProductForm({
 
   const [errors, setErrors] = useState({})
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!initialData) return
+    setForm((prev) => ({
+      ...prev,
+      image_url: initialData.image_url || '',
+    }))
+    setPreviewError(false)
+  }, [initialData?.id, initialData?.image_url])
 
   const updateField = (key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }))
+    if (key === 'image_url') setPreviewError(false)
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: '' }))
   }
 
@@ -65,10 +76,12 @@ export function ProductForm({
 
     if (!file.type.startsWith('image/')) {
       toast.error('Invalid file', 'Please select an image file (JPG, PNG, WebP).')
+      e.target.value = ''
       return
     }
     if (file.size > 5 * 1024 * 1024) {
       toast.error('File too large', 'Please upload an image under 5 MB.')
+      e.target.value = ''
       return
     }
 
@@ -76,11 +89,15 @@ export function ProductForm({
     try {
       const publicUrl = await uploadProductImage(file)
       updateField('image_url', publicUrl)
-      toast.success('Image uploaded', 'Product photo is ready.')
+      toast.success(
+        'Image uploaded',
+        isEditing ? 'Click "Save Changes" to save this photo to the product.' : 'Product photo is ready.'
+      )
     } catch (err) {
       toast.error('Image upload failed', getErrorMessage(err))
     } finally {
       setUploadingImage(false)
+      e.target.value = ''
     }
   }
 
@@ -252,11 +269,12 @@ export function ProductForm({
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <h3 className="mb-3 text-sm font-semibold text-white">Product Photo</h3>
           <div className="relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-neutral-700 bg-[#111111]">
-            {form.image_url ? (
+            {form.image_url && !previewError ? (
               <>
                 <img
-                  src={form.image_url}
+                  src={resolveProductImageUrl(form.image_url)}
                   alt={form.name || 'Product preview'}
+                  onError={() => setPreviewError(true)}
                   className="h-full w-full object-cover"
                 />
                 <button
@@ -271,11 +289,22 @@ export function ProductForm({
             ) : (
               <div className="flex flex-col items-center p-4 text-center">
                 <ImagePlus className="mb-2 h-8 w-8 text-neutral-500" />
-                <p className="text-xs font-medium text-neutral-300">No photo uploaded</p>
-                <p className="mt-1 text-[11px] text-neutral-500">JPG, PNG or WebP up to 5MB</p>
+                <p className="text-xs font-medium text-neutral-300">
+                  {previewError ? 'Could not load image preview' : 'No photo uploaded'}
+                </p>
+                <p className="mt-1 text-[11px] text-neutral-500">
+                  {previewError
+                    ? 'Check bucket visibility or image URL'
+                    : 'JPG, PNG or WebP up to 5MB'}
+                </p>
               </div>
             )}
           </div>
+          {isEditing && form.image_url !== (initialData?.image_url || '') && (
+            <p className="mt-2 text-center text-[11px] font-medium text-[#FFD600]">
+              Unsaved photo change — click &ldquo;{submitLabel}&rdquo; to persist.
+            </p>
+          )}
 
           <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-neutral-700 bg-[#111111] px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-[#FFD600] hover:text-[#FFD600]">
             {uploadingImage ? (

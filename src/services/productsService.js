@@ -1,18 +1,43 @@
 import { supabase } from '../lib/supabase'
 
+const PRODUCT_IMAGES_BUCKET = 'product-images'
+
+export function resolveProductImageUrl(imageUrl) {
+  const value = typeof imageUrl === 'string' ? imageUrl.trim() : ''
+  if (!value) return ''
+  if (/^(https?:|data:|blob:)/i.test(value)) {
+    return value
+  }
+  if (!supabase) return value
+  const cleanPath = value.replace(/^\/+/, '').replace(/^product-images\//, '')
+  const { data } = supabase.storage.from(PRODUCT_IMAGES_BUCKET).getPublicUrl(cleanPath)
+  return data?.publicUrl || ''
+}
+
 export async function uploadProductImage(file) {
   if (!file) return ''
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+  const nameParts = file.name.split('.')
+  const rawExt = nameParts.length > 1 ? nameParts.pop().toLowerCase() : ''
+  const mimeExt = file.type?.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg'
+  const ext = (rawExt || mimeExt).replace(/[^a-z0-9]/g, '') || 'jpg'
   const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
   const filePath = `products/${fileName}`
 
-  const { error: uploadError } = await supabase.storage
-    .from('product-images')
-    .upload(filePath, file, { cacheControl: '3600', upsert: false })
+  const { data: uploadData, error: uploadError } = await supabase.storage
+    .from(PRODUCT_IMAGES_BUCKET)
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: file.type || undefined,
+    })
 
   if (uploadError) throw uploadError
 
-  const { data } = supabase.storage.from('product-images').getPublicUrl(filePath)
+  const storedPath = uploadData?.path || filePath
+  const { data } = supabase.storage.from(PRODUCT_IMAGES_BUCKET).getPublicUrl(storedPath)
+  if (!data?.publicUrl) {
+    throw new Error('Failed to generate a public URL for the uploaded image.')
+  }
   return data.publicUrl
 }
 
@@ -99,7 +124,7 @@ export async function createProductWithSizes(payload, sizes, userProfile) {
     .insert({
       name: payload.name.trim(),
       sku: payload.sku.trim().toUpperCase(),
-      image_url: payload.image_url || '',
+      image_url: payload.image_url?.trim() || '',
       category: payload.category,
       brand: payload.brand?.trim() || '',
       color: payload.color?.trim() || '',
@@ -174,7 +199,7 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
     .update({
       name: payload.name.trim(),
       sku: payload.sku.trim().toUpperCase(),
-      image_url: payload.image_url || '',
+      image_url: payload.image_url?.trim() || '',
       category: payload.category,
       brand: payload.brand?.trim() || '',
       color: payload.color?.trim() || '',

@@ -15,6 +15,7 @@ import { useToast } from '../context/ToastContext'
 import { formatCurrency } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { deleteProduct, fetchProductsWithSizes } from '../services/productsService'
+import { ProductImage } from '../components/products/ProductImage'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
@@ -254,17 +255,11 @@ export function ProductsPage() {
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-3">
                         <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-neutral-800 bg-[#111111]">
-                          {product.image_url ? (
-                            <img
-                              src={product.image_url}
-                              alt={product.name}
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-neutral-600">
-                              <Package className="h-5 w-5" />
-                            </div>
-                          )}
+                          <ProductImage
+                            src={product.image_url}
+                            alt={product.name}
+                            iconClassName="h-5 w-5"
+                          />
                         </div>
                         <div className="min-w-0">
                           <Link

@@ -6,7 +6,6 @@ import {
   History,
   Layers,
   Minus,
-  Package,
   Plus,
   Sparkles,
   Trash2,
@@ -23,6 +22,7 @@ import {
   updateProductDetails,
 } from '../services/productsService'
 import { ProductForm } from '../components/products/ProductForm'
+import { ProductImage } from '../components/products/ProductImage'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { MovementTypeBadge, StockLevelBadge } from '../components/ui/StatusBadge'
@@ -167,6 +167,7 @@ export function ProductDetailPage() {
 
       {editMode ? (
         <ProductForm
+          key={product.id}
           initialData={product}
           currency={currency}
           onSubmit={handleUpdate}
@@ -178,18 +179,12 @@ export function ProductDetailPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Image + Type */}
             <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-              <div className="aspect-square overflow-hidden rounded-xl border border-neutral-800 bg-[#111111]">
-                {product.image_url ? (
-                  <img
-                    src={product.image_url}
-                    alt={product.name}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-neutral-600">
-                    <Package className="h-12 w-12" />
-                  </div>
-                )}
+              <div className="aspect-square w-full overflow-hidden rounded-xl border border-neutral-800 bg-[#111111]">
+                <ProductImage
+                  src={product.image_url}
+                  alt={product.name}
+                  iconClassName="h-12 w-12"
+                />
               </div>
               <div className="mt-4 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">

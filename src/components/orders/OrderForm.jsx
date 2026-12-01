@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Loader2,
   Minus,
-  Package,
   Plus,
   Search,
   Trash2,
@@ -13,6 +12,7 @@ import { ORDER_STATUSES, formatCurrency } from '../../lib/constants'
 import { fetchProductsWithSizes } from '../../services/productsService'
 import { fetchStaffProfiles } from '../../services/ordersService'
 import { findCustomerByPhone } from '../../services/customersService'
+import { ProductImage } from '../products/ProductImage'
 import { useToast } from '../../context/ToastContext'
 import { getErrorMessage } from '../../lib/supabase'
 
@@ -425,17 +425,11 @@ export function OrderForm({
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-neutral-800 bg-[#1C1C1C]">
-                        {product.image_url ? (
-                          <img
-                            src={product.image_url}
-                            alt={product.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-neutral-600">
-                            <Package className="h-4 w-4" />
-                          </div>
-                        )}
+                        <ProductImage
+                          src={product.image_url}
+                          alt={product.name}
+                          iconClassName="h-4 w-4"
+                        />
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-white">{product.name}</p>
