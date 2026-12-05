@@ -10,7 +10,6 @@ import {
   MapPin,
   MessageCircle,
   Phone,
-  Printer,
   ShieldCheck,
   Trash2,
   Truck,

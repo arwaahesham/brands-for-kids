@@ -189,12 +189,86 @@ export function SettingsPage() {
         const status = error.context?.status
         try {
           const errCtx = await error.context?.json?.()
-          if (errCtx?.error) parsedMsg = errCtx.error
+          if (errCtx?.code === 'DUPLICATE_EMAIL') {
+            parsedMsg = t('settings.inviteDuplicateDesc')
+          } else if (errCtx?.code === 'INVALID_EMAIL') {
+            parsedMsg = t('settings.inviteInvalidEmailDesc')
+          } else if (errCtx?.error) {
+            parsedMsg = errCtx.error
+          }
         } catch {
-          // ignore
+          // ignore json parse error
         }
         if (!parsedMsg && (status === 404 || error.name === 'FunctionsFetchError')) {
           parsedMsg = t('settings.deleteFunctionMissing')
+        }
+        throw new Error(parsedMsg || getErrorMessage(error, t))
+      }
+
+      if (data?.error) {
+        if (data.code === 'DUPLICATE_EMAIL') {
+          throw new Error(t('settings.inviteDuplicateDesc'))
+        }
+        if (data.code === 'INVALID_EMAIL') {
+          throw new Error(t('settings.inviteInvalidEmailDesc'))
+        }
+        throw new Error(data.error)
+      }
+
+      toast.success(
+        t('settings.inviteSuccessTitle'),
+        t('settings.inviteSuccessDesc', { email: cleanEmail })
+      )
+      setInviteEmail('')
+      setInviteName('')
+      setInviteRole('moderator')
+      await loadTeam()
+    } catch (err) {
+      toast.error(t('settings.inviteFailedTitle'), getErrorMessage(err, t))
+    } finally {
+      setInviting(false)
+    }
+  }
+
+  const updateStaffMember = async (memberId, patch) => {
+    if (!isAdmin) return
+    setUpdatingUserId(memberId)
+    try {
+      const { error } = await supabase.from('profiles').update(patch).eq('id', memberId)
+      if (error) throw error
+      setTeam((prev) => prev.map((m) => (m.id === memberId ? { ...m, ...patch } : m)))
+      toast.success(t('settings.staffUpdatedTitle'), t('settings.staffUpdatedDesc'))
+      if (memberId === profile?.id) {
+        await refreshProfileAndSettings()
+      }
+    } catch (err) {
+      toast.error(t('settings.updateFailedTitle'), getErrorMessage(err, t))
+    } finally {
+      setUpdatingUserId(null)
+    }
+  }
+
+  const handleDeleteUser = async () => {
+    if (!isAdmin || !deleteUserTarget) return
+    if (deleteUserTarget.id === profile?.id) {
+      toast.error(t('settings.userDeleteFailedTitle'), t('settings.cannotDeleteSelf'))
+      setDeleteUserTarget(null)
+      return
+    }
+
+    setDeletingUser(true)
+    try {
+      const { data, error } = await supabase.functions.invoke('delete-team-member', {
+        body: { user_id: deleteUserTarget.id },
+      })
+
+      if (error) {
+        let parsedMsg = ''
+        try {
+          const errCtx = await error.context?.json?.()
+          if (errCtx?.error) parsedMsg = errCtx.error
+        } catch {
+          // ignore
         }
         throw new Error(parsedMsg || getErrorMessage(error, t))
       }

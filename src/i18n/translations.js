@@ -6,6 +6,7 @@ export const TRANSLATIONS = {
       tagline: "Children's Clothing Inventory & Orders Management",
     },
     common: {
+      brandName: 'Brands for Kids',
       loading: 'Loading...',
       save: 'Save',
       saving: 'Saving...',
@@ -123,6 +124,16 @@ export const TRANSLATIONS = {
         'This invitation or password reset link is invalid or has expired. Please request a new one.',
       noActiveRecoverySession:
         'No active invitation or recovery session found. Please open the link from your email or sign in.',
+      inviteExpiredError:
+        'This invitation or reset link has expired. Please request a new one.',
+      verifyingLink: 'Verifying your link...',
+      shortPassword: 'Password must be at least 6 characters.',
+      passwordMismatch: 'Passwords do not match.',
+      passwordUpdatedMsg: 'Your password has been updated. Redirecting to dashboard...',
+      authFailed: 'Could not update the password.',
+      resetPageTitle: 'Set a new password',
+      resetPageDesc: 'Choose a new password for your staff account.',
+      savePasswordBtn: 'Save Password & Continue',
     },
     stock: {
       outOfStock: 'Out of Stock',
@@ -740,6 +751,7 @@ export const TRANSLATIONS = {
       tagline: 'نظام إدارة مخزون وطلبات ملابس الأطفال',
     },
     common: {
+      brandName: 'Brands for Kids',
       loading: 'جاري التحميل...',
       save: 'حفظ',
       saving: 'جاري الحفظ...',
@@ -857,6 +869,15 @@ export const TRANSLATIONS = {
         'رابط الدعوة أو استعادة كلمة المرور غير صالح أو انتهت صلاحيته. يرجى طلب رابط جديد.',
       noActiveRecoverySession:
         'لا توجد جلسة دعوة أو استعادة نشطة. يرجى فتح الرابط من بريدك الإلكتروني أو تسجيل الدخول.',
+      inviteExpiredError: 'رابط الدعوة أو إعادة التعيين منتهي الصلاحية. يرجى طلب رابط جديد.',
+      verifyingLink: 'جاري التحقق من الرابط...',
+      shortPassword: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
+      passwordMismatch: 'كلمتا المرور غير متطابقتين.',
+      passwordUpdatedMsg: 'تم تحديث كلمة المرور. جاري التوجيه إلى لوحة التحكم...',
+      authFailed: 'تعذر تحديث كلمة المرور.',
+      resetPageTitle: 'تعيين كلمة مرور جديدة',
+      resetPageDesc: 'اختر كلمة مرور جديدة لحساب الفريق.',
+      savePasswordBtn: 'حفظ كلمة المرور والمتابعة',
     },
     stock: {
       outOfStock: 'نفذت الكمية',

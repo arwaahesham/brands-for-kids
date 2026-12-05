@@ -1,0 +1,162 @@
+diff --git a/src/i18n/translations.js b/src/i18n/translations.js
+index 5d2c734..9d51827 100644
+--- a/src/i18n/translations.js
++++ b/src/i18n/translations.js
+@@ -6,6 +6,7 @@ export const TRANSLATIONS = {
+       tagline: "Children's Clothing Inventory & Orders Management",
+     },
+     common: {
++      brandName: 'Brands for Kids',
+       loading: 'Loading...',
+       save: 'Save',
+       saving: 'Saving...',
+@@ -123,6 +124,16 @@ export const TRANSLATIONS = {
+         'This invitation or password reset link is invalid or has expired. Please request a new one.',
+       noActiveRecoverySession:
+         'No active invitation or recovery session found. Please open the link from your email or sign in.',
++      inviteExpiredError:
++        'This invitation or reset link has expired. Please request a new one.',
++      verifyingLink: 'Verifying your link...',
++      shortPassword: 'Password must be at least 6 characters.',
++      passwordMismatch: 'Passwords do not match.',
++      passwordUpdatedMsg: 'Your password has been updated. Redirecting to dashboard...',
++      authFailed: 'Could not update the password.',
++      resetPageTitle: 'Set a new password',
++      resetPageDesc: 'Choose a new password for your staff account.',
++      savePasswordBtn: 'Save Password & Continue',
+     },
+     stock: {
+       outOfStock: 'Out of Stock',
+@@ -740,6 +751,7 @@ export const TRANSLATIONS = {
+       tagline: 'نظام إدارة مخزون وطلبات ملابس الأطفال',
+     },
+     common: {
++      brandName: 'Brands for Kids',
+       loading: 'جاري التحميل...',
+       save: 'حفظ',
+       saving: 'جاري الحفظ...',
+@@ -857,6 +869,15 @@ export const TRANSLATIONS = {
+         'رابط الدعوة أو استعادة كلمة المرور غير صالح أو انتهت صلاحيته. يرجى طلب رابط جديد.',
+       noActiveRecoverySession:
+         'لا توجد جلسة دعوة أو استعادة نشطة. يرجى فتح الرابط من بريدك الإلكتروني أو تسجيل الدخول.',
++      inviteExpiredError: 'رابط الدعوة أو إعادة التعيين منتهي الصلاحية. يرجى طلب رابط جديد.',
++      verifyingLink: 'جاري التحقق من الرابط...',
++      shortPassword: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
++      passwordMismatch: 'كلمتا المرور غير متطابقتين.',
++      passwordUpdatedMsg: 'تم تحديث كلمة المرور. جاري التوجيه إلى لوحة التحكم...',
++      authFailed: 'تعذر تحديث كلمة المرور.',
++      resetPageTitle: 'تعيين كلمة مرور جديدة',
++      resetPageDesc: 'اختر كلمة مرور جديدة لحساب الفريق.',
++      savePasswordBtn: 'حفظ كلمة المرور والمتابعة',
+     },
+     stock: {
+       outOfStock: 'نفذت الكمية',
+diff --git a/src/pages/OrderDetailPage.jsx b/src/pages/OrderDetailPage.jsx
+index b864412..7a8b176 100644
+--- a/src/pages/OrderDetailPage.jsx
++++ b/src/pages/OrderDetailPage.jsx
+@@ -10,7 +10,6 @@ import {
+   MapPin,
+   MessageCircle,
+   Phone,
+-  Printer,
+   ShieldCheck,
+   Trash2,
+   Truck,
+diff --git a/src/pages/SettingsPage.jsx b/src/pages/SettingsPage.jsx
+index 3ccac80..e0f50d9 100644
+--- a/src/pages/SettingsPage.jsx
++++ b/src/pages/SettingsPage.jsx
+@@ -189,9 +189,15 @@ export function SettingsPage() {
+         const status = error.context?.status
+         try {
+           const errCtx = await error.context?.json?.()
+-          if (errCtx?.error) parsedMsg = errCtx.error
++          if (errCtx?.code === 'DUPLICATE_EMAIL') {
++            parsedMsg = t('settings.inviteDuplicateDesc')
++          } else if (errCtx?.code === 'INVALID_EMAIL') {
++            parsedMsg = t('settings.inviteInvalidEmailDesc')
++          } else if (errCtx?.error) {
++            parsedMsg = errCtx.error
++          }
+         } catch {
+-          // ignore
++          // ignore json parse error
+         }
+         if (!parsedMsg && (status === 404 || error.name === 'FunctionsFetchError')) {
+           parsedMsg = t('settings.deleteFunctionMissing')
+@@ -199,6 +205,74 @@ export function SettingsPage() {
+         throw new Error(parsedMsg || getErrorMessage(error, t))
+       }
+ 
++      if (data?.error) {
++        if (data.code === 'DUPLICATE_EMAIL') {
++          throw new Error(t('settings.inviteDuplicateDesc'))
++        }
++        if (data.code === 'INVALID_EMAIL') {
++          throw new Error(t('settings.inviteInvalidEmailDesc'))
++        }
++        throw new Error(data.error)
++      }
++
++      toast.success(
++        t('settings.inviteSuccessTitle'),
++        t('settings.inviteSuccessDesc', { email: cleanEmail })
++      )
++      setInviteEmail('')
++      setInviteName('')
++      setInviteRole('moderator')
++      await loadTeam()
++    } catch (err) {
++      toast.error(t('settings.inviteFailedTitle'), getErrorMessage(err, t))
++    } finally {
++      setInviting(false)
++    }
++  }
++
++  const updateStaffMember = async (memberId, patch) => {
++    if (!isAdmin) return
++    setUpdatingUserId(memberId)
++    try {
++      const { error } = await supabase.from('profiles').update(patch).eq('id', memberId)
++      if (error) throw error
++      setTeam((prev) => prev.map((m) => (m.id === memberId ? { ...m, ...patch } : m)))
++      toast.success(t('settings.staffUpdatedTitle'), t('settings.staffUpdatedDesc'))
++      if (memberId === profile?.id) {
++        await refreshProfileAndSettings()
++      }
++    } catch (err) {
++      toast.error(t('settings.updateFailedTitle'), getErrorMessage(err, t))
++    } finally {
++      setUpdatingUserId(null)
++    }
++  }
++
++  const handleDeleteUser = async () => {
++    if (!isAdmin || !deleteUserTarget) return
++    if (deleteUserTarget.id === profile?.id) {
++      toast.error(t('settings.userDeleteFailedTitle'), t('settings.cannotDeleteSelf'))
++      setDeleteUserTarget(null)
++      return
++    }
++
++    setDeletingUser(true)
++    try {
++      const { data, error } = await supabase.functions.invoke('delete-team-member', {
++        body: { user_id: deleteUserTarget.id },
++      })
++
++      if (error) {
++        let parsedMsg = ''
++        try {
++          const errCtx = await error.context?.json?.()
++          if (errCtx?.error) parsedMsg = errCtx.error
++        } catch {
++          // ignore
++        }
++        throw new Error(parsedMsg || getErrorMessage(error, t))
++      }
++
+       if (data?.error) {
+         throw new Error(data.error)
+       }
