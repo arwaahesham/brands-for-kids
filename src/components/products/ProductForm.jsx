@@ -1,42 +1,47 @@
 import { useEffect, useState } from 'react'
-import { ImagePlus, Layers, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
-import { COMMON_KIDS_SIZES, PRODUCT_CATEGORIES } from '../../lib/constants'
+import { ImagePlus, Loader2, Plus, Trash2, Upload } from 'lucide-react'
+import {
+  COMMON_KIDS_SIZES,
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  PRODUCT_CATEGORIES,
+} from '../../lib/constants'
 import { resolveProductImageUrl, uploadProductImage } from '../../services/productsService'
 import { getErrorMessage } from '../../lib/supabase'
 import { useToast } from '../../context/ToastContext'
+import { useLanguage } from '../../context/LanguageContext'
 
 export function ProductForm({
   initialData = null,
-  defaultLowStockThreshold = 3,
+  defaultLowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD,
   currency = 'EGP',
   onSubmit,
   onCancel,
-  submitLabel = 'Save Product',
+  submitLabel,
 }) {
   const toast = useToast()
+  const { t } = useLanguage()
   const isEditing = Boolean(initialData?.id)
+  const resolvedSubmitLabel = submitLabel || t('common.save')
 
   const [form, setForm] = useState({
     name: initialData?.name || '',
     sku: initialData?.sku || '',
     image_url: initialData?.image_url || '',
-    category: initialData?.category || PRODUCT_CATEGORIES[0],
+    category:
+      initialData?.category && PRODUCT_CATEGORIES.includes(initialData.category)
+        ? initialData.category
+        : PRODUCT_CATEGORIES[0],
     brand: initialData?.brand || '',
     color: initialData?.color || '',
     purchase_price: initialData?.purchase_price ?? '',
     selling_price: initialData?.selling_price ?? '',
     description: initialData?.description || '',
-    product_type: initialData?.product_type || 'multi_size',
     low_stock_threshold: initialData?.low_stock_threshold ?? defaultLowStockThreshold,
     is_active: initialData?.is_active !== false,
-    unique_quantity:
-      initialData?.product_type === 'unique_item'
-        ? initialData?.product_sizes?.[0]?.quantity ?? 1
-        : 1,
   })
 
   const [sizes, setSizes] = useState(() => {
-    if (initialData?.product_type === 'multi_size' && initialData?.product_sizes?.length) {
+    if (initialData?.product_sizes?.length) {
       return initialData.product_sizes.map((s) => ({
         id: s.id,
         size_label: s.size_label,
@@ -54,6 +59,25 @@ export function ProductForm({
   const [uploadingImage, setUploadingImage] = useState(false)
   const [previewError, setPreviewError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [bulkStock, setBulkStock] = useState('')
+  const [initialStock, setInitialStock] = useState('')
+
+  const totalStock = sizes.reduce((sum, r) => sum + Math.max(0, Number(r.quantity || 0)), 0)
+
+  const handleInitialStockChange = (val) => {
+    setInitialStock(val)
+    if (val === '' || Number.isNaN(Number(val))) return
+    const qty = Math.max(0, Math.trunc(Number(val)))
+    setSizes((prev) => prev.map((row) => ({ ...row, quantity: qty })))
+    if (errors.sizes) setErrors((prev) => ({ ...prev, sizes: '' }))
+  }
+
+  const applyBulkStock = () => {
+    if (bulkStock === '' || Number.isNaN(Number(bulkStock))) return
+    const qty = Math.max(0, Math.trunc(Number(bulkStock)))
+    setSizes((prev) => prev.map((row) => ({ ...row, quantity: qty })))
+    if (errors.sizes) setErrors((prev) => ({ ...prev, sizes: '' }))
+  }
 
   useEffect(() => {
     if (!initialData) return
@@ -75,12 +99,12 @@ export function ProductForm({
     if (!file) return
 
     if (!file.type.startsWith('image/')) {
-      toast.error('Invalid file', 'Please select an image file (JPG, PNG, WebP).')
+      toast.error(t('products.form.invalidImageTypeTitle'), t('products.form.invalidImageTypeDesc'))
       e.target.value = ''
       return
     }
     if (file.size > 5 * 1024 * 1024) {
-      toast.error('File too large', 'Please upload an image under 5 MB.')
+      toast.error(t('products.form.fileTooLargeTitle'), t('products.form.fileTooLargeDesc'))
       e.target.value = ''
       return
     }
@@ -90,11 +114,11 @@ export function ProductForm({
       const publicUrl = await uploadProductImage(file)
       updateField('image_url', publicUrl)
       toast.success(
-        'Image uploaded',
-        isEditing ? 'Click "Save Changes" to save this photo to the product.' : 'Product photo is ready.'
+        t('products.form.imageUploadedTitle'),
+        isEditing ? t('products.form.imageUploadedEditDesc') : t('products.form.imageUploadedNewDesc')
       )
     } catch (err) {
-      toast.error('Image upload failed', getErrorMessage(err))
+      toast.error(t('products.form.imageUploadFailedTitle'), getErrorMessage(err, t))
     } finally {
       setUploadingImage(false)
       e.target.value = ''
@@ -107,10 +131,17 @@ export function ProductForm({
       normalized &&
       sizes.some((s) => s.size_label.trim().toLowerCase() === normalized.toLowerCase())
     ) {
-      toast.warning('Duplicate size', `Size "${normalized}" is already in the list.`)
+      toast.warning(
+        t('products.form.duplicateSizeTitle'),
+        t('products.form.duplicateSizeDesc', { size: normalized })
+      )
       return
     }
-    setSizes((prev) => [...prev, { size_label: normalized, quantity: 0 }])
+    const defaultQty =
+      !isEditing && initialStock !== '' && !Number.isNaN(Number(initialStock))
+        ? Math.max(0, Math.trunc(Number(initialStock)))
+        : 0
+    setSizes((prev) => [...prev, { size_label: normalized, quantity: defaultQty }])
     if (errors.sizes) setErrors((prev) => ({ ...prev, sizes: '' }))
   }
 
@@ -125,40 +156,34 @@ export function ProductForm({
 
   const validate = () => {
     const next = {}
-    if (!form.name.trim()) next.name = 'Product name is required.'
-    if (!form.sku.trim()) next.sku = 'Unique SKU code is required.'
+    if (!form.name.trim()) next.name = t('products.form.errNameRequired')
+    if (!form.sku.trim()) next.sku = t('products.form.errSkuRequired')
     if (form.purchase_price === '' || Number(form.purchase_price) < 0) {
-      next.purchase_price = 'Enter a valid purchase price (0 or higher).'
+      next.purchase_price = t('products.form.errPurchasePrice')
     }
     if (form.selling_price === '' || Number(form.selling_price) < 0) {
-      next.selling_price = 'Enter a valid selling price (0 or higher).'
+      next.selling_price = t('products.form.errSellingPrice')
     }
 
-    if (form.product_type === 'multi_size') {
-      if (sizes.length === 0) {
-        next.sizes = 'Add at least one size for multi-size products.'
-      } else {
-        const labels = new Set()
-        for (const row of sizes) {
-          const lbl = row.size_label.trim()
-          if (!lbl) {
-            next.sizes = 'All size rows must have a size label.'
-            break
-          }
-          if (labels.has(lbl.toLowerCase())) {
-            next.sizes = `Duplicate size "${lbl}" found.`
-            break
-          }
-          labels.add(lbl.toLowerCase())
-          if (Number(row.quantity) < 0 || Number.isNaN(Number(row.quantity))) {
-            next.sizes = 'Size quantities must be 0 or greater.'
-            break
-          }
-        }
-      }
+    if (sizes.length === 0) {
+      next.sizes = t('products.form.errNoSizes')
     } else {
-      if (Number(form.unique_quantity) < 0 || Number.isNaN(Number(form.unique_quantity))) {
-        next.unique_quantity = 'Quantity must be 0 or greater.'
+      const labels = new Set()
+      for (const row of sizes) {
+        const lbl = row.size_label.trim()
+        if (!lbl) {
+          next.sizes = t('products.form.errSizeLabelRequired')
+          break
+        }
+        if (labels.has(lbl.toLowerCase())) {
+          next.sizes = t('products.form.errDuplicateSize', { size: lbl })
+          break
+        }
+        labels.add(lbl.toLowerCase())
+        if (Number(row.quantity) < 0 || Number.isNaN(Number(row.quantity))) {
+          next.sizes = t('products.form.errSizeQty')
+          break
+        }
       }
     }
 
@@ -172,17 +197,7 @@ export function ProductForm({
 
     setSubmitting(true)
     try {
-      const preparedSizes =
-        form.product_type === 'unique_item'
-          ? [
-              {
-                id: initialData?.product_sizes?.[0]?.id,
-                size_label: 'Unique',
-                quantity: Number(form.unique_quantity || 0),
-              },
-            ]
-          : sizes
-      await onSubmit(form, preparedSizes)
+      await onSubmit(form, sizes)
     } finally {
       setSubmitting(false)
     }
@@ -190,84 +205,11 @@ export function ProductForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Product Type Selector */}
-      <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-white">Product Type</h3>
-            <p className="text-xs text-neutral-400">
-              Choose whether this item has multiple age/size variations or is a one-of-a-kind piece.
-            </p>
-          </div>
-          {isEditing && (
-            <span className="rounded-full bg-neutral-800 px-2.5 py-1 text-[11px] font-medium text-neutral-400">
-              Locked on edit
-            </span>
-          )}
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={isEditing}
-            onClick={() => updateField('product_type', 'multi_size')}
-            className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all ${
-              form.product_type === 'multi_size'
-                ? 'border-[#FFD600] bg-[#FFD600]/10'
-                : 'border-neutral-800 bg-[#111111] hover:border-neutral-700'
-            } disabled:cursor-not-allowed disabled:opacity-75`}
-          >
-            <div
-              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                form.product_type === 'multi_size'
-                  ? 'bg-[#FFD600] text-[#111111]'
-                  : 'bg-neutral-800 text-neutral-400'
-              }`}
-            >
-              <Layers className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-white">Type A: Multiple Sizes</p>
-              <p className="mt-0.5 text-xs text-neutral-400">
-                Track independent stock quantities per size (e.g. 2 Years, 3 Years, 4 Years).
-              </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            disabled={isEditing}
-            onClick={() => updateField('product_type', 'unique_item')}
-            className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all ${
-              form.product_type === 'unique_item'
-                ? 'border-[#FFD600] bg-[#FFD600]/10'
-                : 'border-neutral-800 bg-[#111111] hover:border-neutral-700'
-            } disabled:cursor-not-allowed disabled:opacity-75`}
-          >
-            <div
-              className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                form.product_type === 'unique_item'
-                  ? 'bg-[#FFD600] text-[#111111]'
-                  : 'bg-neutral-800 text-neutral-400'
-              }`}
-            >
-              <Sparkles className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-white">Type B: Unique Individual Item</p>
-              <p className="mt-0.5 text-xs text-neutral-400">
-                One-of-a-kind piece with its own SKU, quantity, and availability status.
-              </p>
-            </div>
-          </button>
-        </div>
-      </div>
-
       {/* Main Information + Image */}
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Image Upload Card */}
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h3 className="mb-3 text-sm font-semibold text-white">Product Photo</h3>
+          <h3 className="mb-3 text-sm font-semibold text-white">{t('products.form.photoTitle')}</h3>
           <div className="relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-neutral-700 bg-[#111111]">
             {form.image_url && !previewError ? (
               <>
@@ -280,8 +222,8 @@ export function ProductForm({
                 <button
                   type="button"
                   onClick={() => updateField('image_url', '')}
-                  className="absolute right-2 top-2 rounded-lg bg-black/75 p-1.5 text-red-400 hover:bg-black"
-                  title="Remove photo"
+                  className="absolute end-2 top-2 rounded-lg bg-black/75 p-1.5 text-red-400 hover:bg-black"
+                  title={t('products.form.removePhoto')}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -290,19 +232,17 @@ export function ProductForm({
               <div className="flex flex-col items-center p-4 text-center">
                 <ImagePlus className="mb-2 h-8 w-8 text-neutral-500" />
                 <p className="text-xs font-medium text-neutral-300">
-                  {previewError ? 'Could not load image preview' : 'No photo uploaded'}
+                  {previewError ? t('products.form.previewFailed') : t('products.form.noPhoto')}
                 </p>
                 <p className="mt-1 text-[11px] text-neutral-500">
-                  {previewError
-                    ? 'Check bucket visibility or image URL'
-                    : 'JPG, PNG or WebP up to 5MB'}
+                  {previewError ? t('products.form.photoHintUrl') : t('products.form.photoHintSize')}
                 </p>
               </div>
             )}
           </div>
           {isEditing && form.image_url !== (initialData?.image_url || '') && (
             <p className="mt-2 text-center text-[11px] font-medium text-[#FFD600]">
-              Unsaved photo change — click &ldquo;{submitLabel}&rdquo; to persist.
+              {t('products.form.unsavedPhoto', { label: resolvedSubmitLabel })}
             </p>
           )}
 
@@ -312,7 +252,7 @@ export function ProductForm({
             ) : (
               <Upload className="h-4 w-4" />
             )}
-            <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+            <span>{uploadingImage ? t('products.form.uploading') : t('products.form.uploadImage')}</span>
             <input
               type="file"
               accept="image/*"
@@ -324,10 +264,11 @@ export function ProductForm({
 
           <div className="mt-3">
             <label className="mb-1 block text-[11px] font-medium text-neutral-400">
-              Or paste image URL
+              {t('products.form.orPasteUrl')}
             </label>
             <input
               type="url"
+              dir="ltr"
               value={form.image_url}
               onChange={(e) => updateField('image_url', e.target.value)}
               placeholder="https://..."
@@ -338,17 +279,17 @@ export function ProductForm({
 
         {/* Core Product Fields */}
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5 lg:col-span-2">
-          <h3 className="mb-4 text-sm font-semibold text-white">Product Details</h3>
+          <h3 className="mb-4 text-sm font-semibold text-white">{t('products.form.detailsTitle')}</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Product Name <span className="text-red-400">*</span>
+                {t('products.form.productName')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
                 value={form.name}
                 onChange={(e) => updateField('name', e.target.value)}
-                placeholder="e.g. Floral Cotton Girls Set"
+                placeholder={t('products.form.productNamePlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
               {errors.name && <p className="mt-1 text-xs text-red-400">{errors.name}</p>}
@@ -356,20 +297,23 @@ export function ProductForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Unique SKU / Product Code <span className="text-red-400">*</span>
+                {t('products.form.skuLabel')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
+                dir="ltr"
                 value={form.sku}
                 onChange={(e) => updateField('sku', e.target.value.toUpperCase())}
-                placeholder="e.g. BF001"
+                placeholder={t('products.form.skuPlaceholder')}
                 className="font-mono-code w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm uppercase text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
               {errors.sku && <p className="mt-1 text-xs text-red-400">{errors.sku}</p>}
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">Category</label>
+              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                {t('products.form.categoryLabel')}
+              </label>
               <select
                 value={form.category}
                 onChange={(e) => updateField('category', e.target.value)}
@@ -377,37 +321,41 @@ export function ProductForm({
               >
                 {PRODUCT_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {t(`categories.${cat}`) || cat}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">Brand</label>
+              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                {t('products.form.brandLabel')}
+              </label>
               <input
                 type="text"
                 value={form.brand}
                 onChange={(e) => updateField('brand', e.target.value)}
-                placeholder="e.g. Carter's, Zara Kids"
-                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">Color</label>
-              <input
-                type="text"
-                value={form.color}
-                onChange={(e) => updateField('color', e.target.value)}
-                placeholder="e.g. Yellow, Navy Blue"
+                placeholder={t('products.form.brandPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Purchase Price ({currency}) <span className="text-red-400">*</span>
+                {t('products.form.colorLabel')}
+              </label>
+              <input
+                type="text"
+                value={form.color}
+                onChange={(e) => updateField('color', e.target.value)}
+                placeholder={t('products.form.colorPlaceholder')}
+                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                {t('products.form.purchasePriceLabel', { currency })} <span className="text-red-400">*</span>
               </label>
               <input
                 type="number"
@@ -425,7 +373,7 @@ export function ProductForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Selling Price ({currency}) <span className="text-red-400">*</span>
+                {t('products.form.sellingPriceLabel', { currency })} <span className="text-red-400">*</span>
               </label>
               <input
                 type="number"
@@ -443,7 +391,7 @@ export function ProductForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Low Stock Alert Threshold
+                {t('products.form.lowStockThresholdLabel')}
               </label>
               <input
                 type="number"
@@ -452,12 +400,34 @@ export function ProductForm({
                 onChange={(e) => updateField('low_stock_threshold', e.target.value)}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD600]"
               />
+              <p className="mt-1 text-[11px] text-neutral-500">
+                {t('products.form.lowStockThresholdHint', { threshold: defaultLowStockThreshold })}
+              </p>
             </div>
 
-            <div className="flex items-end">
+            {!isEditing && (
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                  {t('products.form.initialStockLabel')}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={initialStock}
+                  onChange={(e) => handleInitialStockChange(e.target.value)}
+                  placeholder={t('products.form.initialStockPlaceholder')}
+                  className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 tabular-nums outline-none focus:border-[#FFD600]"
+                />
+                <p className="mt-1 text-[11px] text-neutral-500">
+                  {t('products.form.initialStockHint', { total: totalStock })}
+                </p>
+              </div>
+            )}
+
+            <div className={`flex items-start ${isEditing ? 'pt-5' : 'sm:col-span-2'}`}>
               <label className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5">
                 <span className="text-xs font-medium text-neutral-300">
-                  Available / Active Listing
+                  {t('products.form.activeListingLabel')}
                 </span>
                 <input
                   type="checkbox"
@@ -470,13 +440,13 @@ export function ProductForm({
 
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Description
+                {t('products.form.descriptionLabel')}
               </label>
               <textarea
                 rows={3}
                 value={form.description}
                 onChange={(e) => updateField('description', e.target.value)}
-                placeholder="Fabric, age fit notes, measurements, or Facebook post details..."
+                placeholder={t('products.form.descriptionPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
@@ -484,15 +454,35 @@ export function ProductForm({
         </div>
       </div>
 
-      {/* Stock Section: Conditional on Product Type */}
-      {form.product_type === 'multi_size' ? (
-        <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-white">Sizes &amp; Stock Quantities</h3>
-              <p className="text-xs text-neutral-400">
-                Add each available size and its stock quantity. Click quick-add pills below or enter custom sizes.
-              </p>
+      {/* Multi-Size Stock Section */}
+      <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h3 className="text-sm font-semibold text-white">{t('products.form.sizesTitle')}</h3>
+              <span className="rounded-full border border-[#FFD600]/30 bg-[#FFD600]/10 px-2.5 py-0.5 text-xs font-semibold text-[#FFD600] tabular-nums">
+                {t('products.form.totalStockLabel')} {totalStock} {t('common.pcs')}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-neutral-400">{t('products.form.sizesSubtitle')}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min="0"
+                value={bulkStock}
+                onChange={(e) => setBulkStock(e.target.value)}
+                placeholder={t('products.form.applyAllStockPlaceholder')}
+                className="w-24 rounded-xl border border-neutral-800 bg-[#111111] px-2.5 py-1.5 text-xs text-white placeholder-neutral-500 tabular-nums outline-none focus:border-[#FFD600]"
+              />
+              <button
+                type="button"
+                onClick={applyBulkStock}
+                className="rounded-xl border border-neutral-700 bg-[#111111] px-3 py-1.5 text-xs font-semibold text-neutral-200 transition-colors hover:border-[#FFD600] hover:text-[#FFD600]"
+              >
+                {t('products.form.applyAllStockBtn')}
+              </button>
             </div>
             <button
               type="button"
@@ -500,122 +490,82 @@ export function ProductForm({
               className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-700 bg-[#111111] px-3 py-1.5 text-xs font-semibold text-[#FFD600] hover:border-[#FFD600]"
             >
               <Plus className="h-3.5 w-3.5" />
-              Add Custom Size
+              {t('products.form.addCustomSize')}
             </button>
           </div>
-
-          {/* Quick-add Size Chips */}
-          <div className="mb-4 flex flex-wrap gap-1.5">
-            {COMMON_KIDS_SIZES.map((sz) => {
-              const exists = sizes.some(
-                (r) => r.size_label.trim().toLowerCase() === sz.toLowerCase()
-              )
-              return (
-                <button
-                  key={sz}
-                  type="button"
-                  disabled={exists}
-                  onClick={() => addSizeRow(sz)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                    exists
-                      ? 'border-[#FFD600]/30 bg-[#FFD600]/10 text-[#FFD600] opacity-55 cursor-default'
-                      : 'border-neutral-800 bg-[#111111] text-neutral-300 hover:border-neutral-600 hover:text-white'
-                  }`}
-                >
-                  + {sz}
-                </button>
-              )
-            })}
-          </div>
-
-          {errors.sizes && <p className="mb-3 text-xs font-medium text-red-400">{errors.sizes}</p>}
-
-          <div className="space-y-2.5">
-            {sizes.map((row, index) => (
-              <div
-                key={row.id || `new-${index}`}
-                className="flex flex-col gap-2 rounded-xl border border-neutral-800 bg-[#111111] p-3 sm:flex-row sm:items-center"
-              >
-                <div className="flex-1">
-                  <label className="mb-1 block text-[11px] text-neutral-500 sm:hidden">
-                    Size Label
-                  </label>
-                  <input
-                    type="text"
-                    value={row.size_label}
-                    onChange={(e) => updateSizeRow(index, 'size_label', e.target.value)}
-                    placeholder="e.g. 2 Years"
-                    className="w-full rounded-lg border border-neutral-800 bg-[#1C1C1C] px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
-                  />
-                </div>
-                <div className="w-full sm:w-40">
-                  <label className="mb-1 block text-[11px] text-neutral-500 sm:hidden">
-                    Quantity
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={row.quantity}
-                    onChange={(e) => updateSizeRow(index, 'quantity', e.target.value)}
-                    placeholder="Qty"
-                    className="w-full rounded-lg border border-neutral-800 bg-[#1C1C1C] px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-[#FFD600]"
-                  />
-                </div>
-                {!row.id && (
-                  <button
-                    type="button"
-                    onClick={() => removeSizeRow(index)}
-                    className="self-end rounded-lg p-2 text-neutral-500 transition-colors hover:bg-red-500/10 hover:text-red-400 sm:self-center"
-                    aria-label="Remove size"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
         </div>
-      ) : (
-        <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h3 className="text-sm font-semibold text-white">Unique Item Stock &amp; Availability</h3>
-          <p className="mt-0.5 text-xs text-neutral-400">
-            One-of-a-kind items do not require multiple sizes.
-          </p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Available Quantity
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={form.unique_quantity}
-                onChange={(e) => updateField('unique_quantity', e.target.value)}
-                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white tabular-nums outline-none focus:border-[#FFD600]"
-              />
-              {errors.unique_quantity && (
-                <p className="mt-1 text-xs text-red-400">{errors.unique_quantity}</p>
+
+        {/* Quick-add Size Chips */}
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {COMMON_KIDS_SIZES.map((sz) => {
+            const exists = sizes.some(
+              (r) => r.size_label.trim().toLowerCase() === sz.toLowerCase()
+            )
+            return (
+              <button
+                key={sz}
+                type="button"
+                disabled={exists}
+                onClick={() => addSizeRow(sz)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  exists
+                    ? 'border-[#FFD600]/30 bg-[#FFD600]/10 text-[#FFD600] opacity-55 cursor-default'
+                    : 'border-neutral-800 bg-[#111111] text-neutral-300 hover:border-neutral-600 hover:text-white'
+                }`}
+              >
+                + {sz}
+              </button>
+            )
+          })}
+        </div>
+
+        {errors.sizes && <p className="mb-3 text-xs font-medium text-red-400">{errors.sizes}</p>}
+
+        <div className="space-y-2.5">
+          {sizes.map((row, index) => (
+            <div
+              key={row.id || `new-${index}`}
+              className="flex flex-col gap-2 rounded-xl border border-neutral-800 bg-[#111111] p-3 sm:flex-row sm:items-center"
+            >
+              <div className="flex-1">
+                <label className="mb-1 block text-[11px] font-medium text-neutral-400">
+                  {t('products.colSize')}
+                </label>
+                <input
+                  type="text"
+                  value={row.size_label}
+                  onChange={(e) => updateSizeRow(index, 'size_label', e.target.value)}
+                  placeholder={t('products.form.sizeLabelPlaceholder')}
+                  className="w-full rounded-lg border border-neutral-800 bg-[#1C1C1C] px-3 py-2 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+                />
+              </div>
+              <div className="w-full sm:w-44">
+                <label className="mb-1 block text-[11px] font-medium text-neutral-400">
+                  {t('products.form.stockQtyLabel')}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={row.quantity}
+                  onChange={(e) => updateSizeRow(index, 'quantity', e.target.value)}
+                  placeholder={t('products.form.qtyPlaceholder')}
+                  className="w-full rounded-lg border border-neutral-800 bg-[#1C1C1C] px-3 py-2 text-sm text-white tabular-nums outline-none focus:border-[#FFD600]"
+                />
+              </div>
+              {!row.id && (
+                <button
+                  type="button"
+                  onClick={() => removeSizeRow(index)}
+                  className="self-end rounded-lg p-2 text-red-400/70 transition-colors hover:bg-red-500/15 hover:text-red-400 sm:mt-5"
+                  aria-label={t('products.form.removeSize')}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
               )}
             </div>
-            <div className="flex items-end">
-              <div className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-4 py-2.5">
-                <p className="text-[11px] text-neutral-400">Availability Status</p>
-                <p
-                  className={`mt-0.5 text-sm font-semibold ${
-                    form.is_active && Number(form.unique_quantity) > 0
-                      ? 'text-emerald-400'
-                      : 'text-red-400'
-                  }`}
-                >
-                  {form.is_active && Number(form.unique_quantity) > 0
-                    ? 'Available for Sale'
-                    : 'Unavailable / Sold Out'}
-                </p>
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* Actions */}
       <div className="flex items-center justify-end gap-3">
@@ -625,7 +575,7 @@ export function ProductForm({
             onClick={onCancel}
             className="rounded-xl border border-neutral-700 bg-[#1C1C1C] px-5 py-2.5 text-sm font-medium text-neutral-200 transition-colors hover:bg-neutral-800"
           >
-            Cancel
+            {t('common.cancel')}
           </button>
         )}
         <button
@@ -634,10 +584,9 @@ export function ProductForm({
           className="inline-flex items-center gap-2 rounded-xl bg-[#FFD600] px-6 py-2.5 text-sm font-bold text-[#111111] transition-colors hover:bg-[#e6c000] disabled:opacity-50"
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-          {submitLabel}
+          {resolvedSubmitLabel}
         </button>
       </div>
     </form>
   )
 }
-

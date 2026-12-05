@@ -94,7 +94,7 @@ export async function createOrderAtomic(payload) {
   })
 
   if (error) throw error
-  return data // returns new order UUID
+  return data
 }
 
 export async function updateOrderStatusAtomic(orderId, newStatus, note = '') {
@@ -129,3 +129,30 @@ export async function updateOrderAtomic(orderId, payload) {
   return data
 }
 
+export async function deleteOrderAtomic(orderId, { stockDeducted = false } = {}) {
+  const { data, error } = await supabase.rpc('delete_order_atomic', {
+    p_order_id: orderId,
+  })
+  if (!error) return data
+
+  const missingRpc =
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    String(error.message || '').includes('delete_order_atomic')
+
+  if (missingRpc && !stockDeducted) {
+    const { data: deletedRows, error: delErr } = await supabase
+      .from('orders')
+      .delete()
+      .eq('id', orderId)
+      .select('id')
+
+    if (delErr) throw delErr
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error('Permission denied: you cannot delete this order.')
+    }
+    return { deleted: true, stock_restored: false }
+  }
+
+  throw error
+}

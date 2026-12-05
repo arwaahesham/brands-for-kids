@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { formatCurrency } from '../../lib/constants'
+import { useLanguage } from '../../context/LanguageContext'
 
 export function SalesBarChart({ data = [], currency = 'EGP', height = 220 }) {
   const [hoveredIdx, setHoveredIdx] = useState(null)
+  const { t, language } = useLanguage()
 
   if (!data.length) {
     return (
@@ -10,7 +12,7 @@ export function SalesBarChart({ data = [], currency = 'EGP', height = 220 }) {
         style={{ height }}
         className="flex items-center justify-center text-xs text-neutral-500"
       >
-        No sales data available for this period.
+        {t('dashboard.noSalesData')}
       </div>
     )
   }
@@ -37,9 +39,11 @@ export function SalesBarChart({ data = [], currency = 'EGP', height = 220 }) {
                 <div className="pointer-events-none absolute -top-2 z-20 -translate-y-full whitespace-nowrap rounded-lg border border-neutral-700 bg-[#111111] px-2.5 py-1.5 text-[11px] shadow-xl">
                   <p className="font-semibold text-white">{item.fullLabel || item.label}</p>
                   <p className="text-[#FFD600] tabular-nums">
-                    {formatCurrency(item.revenue, currency)}
+                    {formatCurrency(item.revenue, currency, language)}
                   </p>
-                  <p className="text-neutral-400 tabular-nums">{item.orders} orders</p>
+                  <p className="text-neutral-400 tabular-nums">
+                    {item.orders} {t('dashboard.ordersCountLabel')}
+                  </p>
                 </div>
               )}
               <div
@@ -73,4 +77,3 @@ export function SalesBarChart({ data = [], currency = 'EGP', height = 220 }) {
     </div>
   )
 }
-

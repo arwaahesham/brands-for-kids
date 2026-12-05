@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Eye, Plus, Search, ShoppingBag } from 'lucide-react'
+import { Eye, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { useLanguage } from '../context/LanguageContext'
 import { ORDER_STATUSES, formatCurrency, formatDateTime } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
-import { fetchOrders } from '../services/ordersService'
+import { deleteOrderAtomic, fetchOrders } from '../services/ordersService'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { Pagination } from '../components/ui/Pagination'
@@ -14,8 +16,9 @@ import { OrderStatusBadge } from '../components/ui/StatusBadge'
 const PAGE_SIZE = 15
 
 export function OrdersPage() {
-  const { settings, hasPermission } = useAuth()
+  const { profile, settings, hasPermission, isAdmin } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
   const currency = settings?.currency || 'EGP'
 
   const [orders, setOrders] = useState([])
@@ -26,17 +29,21 @@ export function OrdersPage() {
   const [dateTo, setDateTo] = useState('')
   const [page, setPage] = useState(1)
 
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+  const canDeleteOrder = isAdmin || hasPermission('delete_records')
+
   const loadOrders = useCallback(async () => {
     setLoading(true)
     try {
       const data = await fetchOrders()
       setOrders(data)
     } catch (err) {
-      toast.error('Failed to load orders', getErrorMessage(err))
+      toast.error(t('orders.loadError'), getErrorMessage(err, t))
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [toast, t])
 
   useEffect(() => {
     loadOrders()
@@ -85,14 +92,34 @@ export function OrdersPage() {
     setPage(1)
   }, [search, statusFilter, dateFrom, dateTo])
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      await deleteOrderAtomic(deleteTarget.id, {
+        stockDeducted: Boolean(deleteTarget.stock_deducted),
+      })
+      toast.success(
+        t('orders.deletedTitle'),
+        deleteTarget.stock_deducted
+          ? t('orders.deletedDescDeducted', { number: deleteTarget.order_number })
+          : t('orders.deletedDescNormal', { number: deleteTarget.order_number })
+      )
+      setOrders((prev) => prev.filter((o) => o.id !== deleteTarget.id))
+      setDeleteTarget(null)
+    } catch (err) {
+      toast.error(t('orders.deleteErrorTitle'), getErrorMessage(err, t))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Orders Management</h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Track Facebook orders, delivery statuses, and automatic stock reservations.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('orders.title')}</h1>
+          <p className="mt-1 text-sm text-neutral-400">{t('orders.subtitle')}</p>
         </div>
         {hasPermission('manage_orders') && (
           <Link
@@ -100,7 +127,7 @@ export function OrdersPage() {
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FFD600] px-4 py-2.5 text-sm font-bold text-[#111111] transition-colors hover:bg-[#e6c000]"
           >
             <Plus className="h-4 w-4" />
-            Create Order
+            {t('orders.createOrder')}
           </Link>
         )}
       </div>
@@ -116,7 +143,7 @@ export function OrdersPage() {
               : 'border-neutral-800 bg-[#1C1C1C] text-neutral-300 hover:border-neutral-700'
           }`}
         >
-          All ({statusCounts.all})
+          {t('common.all')} ({statusCounts.all})
         </button>
         {ORDER_STATUSES.map((st) => (
           <button
@@ -129,7 +156,7 @@ export function OrdersPage() {
                 : 'border-neutral-800 bg-[#1C1C1C] text-neutral-300 hover:border-neutral-700'
             }`}
           >
-            {st.label} ({statusCounts[st.value] || 0})
+            {t(`statuses.${st.value}`)} ({statusCounts[st.value] || 0})
           </button>
         ))}
       </div>
@@ -138,13 +165,13 @@ export function OrdersPage() {
       <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
         <div className="grid gap-3 md:grid-cols-4">
           <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+            <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by order number, phone, or customer name..."
-              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2 pl-10 pr-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+              placeholder={t('orders.searchPlaceholder')}
+              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2 ps-10 pe-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
             />
           </div>
           <div>
@@ -152,7 +179,7 @@ export function OrdersPage() {
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              aria-label="From date"
+              aria-label={t('orders.fromDate')}
               className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3 py-2 text-sm text-white outline-none focus:border-[#FFD600]"
             />
           </div>
@@ -161,7 +188,7 @@ export function OrdersPage() {
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              aria-label="To date"
+              aria-label={t('orders.toDate')}
               className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3 py-2 text-sm text-white outline-none focus:border-[#FFD600]"
             />
           </div>
@@ -169,16 +196,12 @@ export function OrdersPage() {
       </div>
 
       {loading ? (
-        <LoadingSpinner label="Loading orders..." />
+        <LoadingSpinner label={t('orders.loading')} />
       ) : filteredOrders.length === 0 ? (
         <EmptyState
           icon={ShoppingBag}
-          title="No orders found"
-          description={
-            orders.length === 0
-              ? 'Create your first customer order to start tracking sales and inventory.'
-              : 'No orders match your search or date filters.'
-          }
+          title={t('orders.emptyTitle')}
+          description={orders.length === 0 ? t('orders.emptyNoOrders') : t('orders.emptyFiltered')}
           action={
             orders.length === 0 && hasPermission('manage_orders') ? (
               <Link
@@ -186,7 +209,7 @@ export function OrdersPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-[#FFD600] px-4 py-2.5 text-sm font-bold text-[#111111]"
               >
                 <Plus className="h-4 w-4" />
-                Create First Order
+                {t('orders.createFirst')}
               </Link>
             ) : null
           }
@@ -194,17 +217,17 @@ export function OrdersPage() {
       ) : (
         <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C]">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                 <tr>
-                  <th className="px-4 py-3.5">Order #</th>
-                  <th className="px-4 py-3.5">Customer</th>
-                  <th className="px-4 py-3.5">Items</th>
-                  <th className="px-4 py-3.5">Final Total</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-4 py-3.5">Moderator</th>
-                  <th className="px-4 py-3.5">Date</th>
-                  <th className="px-4 py-3.5 text-right">Actions</th>
+                  <th className="px-3 py-3.5">{t('orders.colOrderNum')}</th>
+                  <th className="px-3 py-3.5">{t('orders.colCustomer')}</th>
+                  <th className="px-3 py-3.5">{t('orders.colItems')}</th>
+                  <th className="px-3 py-3.5">{t('orders.colFinalTotal')}</th>
+                  <th className="px-3 py-3.5">{t('orders.colStatus')}</th>
+                  <th className="hidden xl:table-cell px-3 py-3.5">{t('orders.colModerator')}</th>
+                  <th className="hidden md:table-cell px-3 py-3.5">{t('orders.colDate')}</th>
+                  <th className="px-3 py-3.5 text-end">{t('orders.colActions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-800/80">
@@ -215,7 +238,7 @@ export function OrdersPage() {
                   )
                   return (
                     <tr key={order.id} className="transition-colors hover:bg-neutral-800/35">
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3.5 whitespace-nowrap">
                         <Link
                           to={`/orders/${order.id}`}
                           className="font-mono-code font-semibold text-[#FFD600] hover:underline"
@@ -223,36 +246,62 @@ export function OrdersPage() {
                           {order.order_number}
                         </Link>
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3.5">
                         <p className="font-medium text-white">{order.customer_name}</p>
                         <p className="text-xs text-neutral-400">
                           {order.customer_phone}
                           {order.customer_city ? ` • ${order.customer_city}` : ''}
                         </p>
                       </td>
-                      <td className="px-4 py-3.5 text-neutral-300 tabular-nums">
-                        {pieces} {pieces === 1 ? 'piece' : 'pieces'}
+                      <td className="px-3 py-3.5 text-neutral-300 tabular-nums whitespace-nowrap">
+                        {pieces} {pieces === 1 ? t('common.piece') : t('common.pieces')}
                       </td>
-                      <td className="px-4 py-3.5 font-semibold text-white tabular-nums">
-                        {formatCurrency(order.final_total, currency)}
+                      <td className="px-3 py-3.5 font-semibold text-white tabular-nums whitespace-nowrap">
+                        {formatCurrency(order.final_total, currency, language)}
                       </td>
-                      <td className="px-4 py-3.5">
+                      <td className="px-3 py-3.5 whitespace-nowrap">
                         <OrderStatusBadge status={order.status} />
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-neutral-300">
+                      <td className="hidden xl:table-cell px-3 py-3.5 text-xs text-neutral-300">
                         {order.assigned_moderator_name || '—'}
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-neutral-400 whitespace-nowrap">
-                        {formatDateTime(order.created_at)}
+                      <td className="hidden md:table-cell px-3 py-3.5 text-xs text-neutral-400 whitespace-nowrap">
+                        {formatDateTime(order.created_at, language)}
                       </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <Link
-                          to={`/orders/${order.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-[#111111] px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-[#FFD600] hover:text-[#FFD600]"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Details
-                        </Link>
+                      <td className="px-3 py-3.5 text-end whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            to={`/orders/${order.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-[#111111] px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-[#FFD600] hover:text-[#FFD600]"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            {t('common.details')}
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!canDeleteOrder) {
+                                toast.warning(
+                                  t('common.deletePermissionTitle'),
+                                  t('common.deletePermissionDesc', {
+                                    role: t(`common.${profile?.role || 'moderator'}`),
+                                  })
+                                )
+                                return
+                              }
+                              setDeleteTarget(order)
+                            }}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                              canDeleteOrder
+                                ? 'border-red-500/45 bg-red-500/15 text-red-400 hover:border-red-400 hover:bg-red-500/25 hover:text-red-300'
+                                : 'border-red-500/20 bg-red-500/5 text-red-400/45 hover:text-red-400'
+                            }`}
+                            title={t('orders.deleteOrder')}
+                            aria-label={t('orders.deleteOrder')}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )
@@ -268,7 +317,20 @@ export function OrdersPage() {
           />
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        title={t('orders.deleteModalTitle')}
+        message={
+          deleteTarget?.stock_deducted
+            ? t('orders.deleteModalMsgDeducted', { number: deleteTarget?.order_number || '' })
+            : t('orders.deleteModalMsgNormal', { number: deleteTarget?.order_number || '' })
+        }
+        confirmLabel={t('orders.deleteModalConfirm')}
+      />
     </div>
   )
 }
-

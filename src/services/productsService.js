@@ -1,3 +1,4 @@
+import { DEFAULT_LOW_STOCK_THRESHOLD, getStockStatus } from '../lib/constants'
 import { supabase } from '../lib/supabase'
 
 const PRODUCT_IMAGES_BUCKET = 'product-images'
@@ -41,7 +42,28 @@ export async function uploadProductImage(file) {
   return data.publicUrl
 }
 
-export async function fetchProductsWithSizes() {
+export function enrichProductWithSizes(p, threshold = DEFAULT_LOW_STOCK_THRESHOLD) {
+  const sizes = [...(p.product_sizes || [])].sort(
+    (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
+  )
+  const totalAvailable = sizes.reduce((sum, s) => sum + (s.quantity || 0), 0)
+  const totalSold = sizes.reduce((sum, s) => sum + (s.sold_quantity || 0), 0)
+  const hasLowStock = sizes.some((s) => getStockStatus(s.quantity, threshold) === 'low_stock')
+  const hasOutOfStockSize = sizes.some((s) => getStockStatus(s.quantity, threshold) === 'out_of_stock')
+  const isOutOfStock = sizes.length === 0 || totalAvailable === 0
+
+  return {
+    ...p,
+    product_sizes: sizes,
+    total_available: totalAvailable,
+    total_sold: totalSold,
+    has_low_stock: hasLowStock,
+    has_out_of_stock_size: hasOutOfStockSize,
+    is_out_of_stock: isOutOfStock,
+  }
+}
+
+export async function fetchProductsWithSizes(threshold = DEFAULT_LOW_STOCK_THRESHOLD) {
   const { data, error } = await supabase
     .from('products')
     .select(
@@ -62,26 +84,7 @@ export async function fetchProductsWithSizes() {
 
   if (error) throw error
 
-  return (data || []).map((p) => {
-    const sizes = [...(p.product_sizes || [])].sort(
-      (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
-    )
-    const totalAvailable = sizes.reduce((sum, s) => sum + (s.quantity || 0), 0)
-    const totalSold = sizes.reduce((sum, s) => sum + (s.sold_quantity || 0), 0)
-    const hasLowStock = sizes.some(
-      (s) => s.quantity > 0 && s.quantity <= (p.low_stock_threshold ?? 3)
-    )
-    const isOutOfStock = sizes.length === 0 || totalAvailable === 0
-
-    return {
-      ...p,
-      product_sizes: sizes,
-      total_available: totalAvailable,
-      total_sold: totalSold,
-      has_low_stock: hasLowStock,
-      is_out_of_stock: isOutOfStock,
-    }
-  })
+  return (data || []).map((p) => enrichProductWithSizes(p, threshold))
 }
 
 export async function fetchProductById(productId) {
@@ -131,8 +134,8 @@ export async function createProductWithSizes(payload, sizes, userProfile) {
       purchase_price: Number(payload.purchase_price || 0),
       selling_price: Number(payload.selling_price || 0),
       description: payload.description?.trim() || '',
-      product_type: payload.product_type,
-      low_stock_threshold: Number(payload.low_stock_threshold ?? 3),
+      product_type: 'multi_size',
+      low_stock_threshold: Number(payload.low_stock_threshold ?? DEFAULT_LOW_STOCK_THRESHOLD),
       is_active: payload.is_active !== false,
       created_by: userProfile?.id || null,
     })
@@ -141,22 +144,12 @@ export async function createProductWithSizes(payload, sizes, userProfile) {
 
   if (prodError) throw prodError
 
-  const sizeRows =
-    payload.product_type === 'unique_item'
-      ? [
-          {
-            product_id: product.id,
-            size_label: 'Unique',
-            quantity: Math.max(0, Number(payload.unique_quantity ?? 1)),
-            sort_order: 0,
-          },
-        ]
-      : sizes.map((s, index) => ({
-          product_id: product.id,
-          size_label: s.size_label.trim(),
-          quantity: Math.max(0, Number(s.quantity || 0)),
-          sort_order: index,
-        }))
+  const sizeRows = sizes.map((s, index) => ({
+    product_id: product.id,
+    size_label: s.size_label.trim(),
+    quantity: Math.max(0, Number(s.quantity || 0)),
+    sort_order: index,
+  }))
 
   const { data: insertedSizes, error: sizeError } = await supabase
     .from('product_sizes')
@@ -168,7 +161,6 @@ export async function createProductWithSizes(payload, sizes, userProfile) {
     throw sizeError
   }
 
-  // Record initial stock movements for non-zero quantities
   const movements = (insertedSizes || [])
     .filter((sz) => sz.quantity > 0)
     .map((sz) => ({
@@ -206,7 +198,7 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
       purchase_price: Number(payload.purchase_price || 0),
       selling_price: Number(payload.selling_price || 0),
       description: payload.description?.trim() || '',
-      low_stock_threshold: Number(payload.low_stock_threshold ?? 3),
+      low_stock_threshold: Number(payload.low_stock_threshold ?? DEFAULT_LOW_STOCK_THRESHOLD),
       is_active: payload.is_active !== false,
     })
     .eq('id', productId)
@@ -219,7 +211,6 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
     for (let i = 0; i < sizes.length; i++) {
       const s = sizes[i]
       if (s.id) {
-        // Existing size: adjust stock atomically via RPC if quantity changed, and update label/order
         const { data: existing } = await supabase
           .from('product_sizes')
           .select('quantity, size_label, sort_order')
@@ -247,7 +238,6 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
           }
         }
       } else {
-        // New size added during edit
         const qty = Math.max(0, Number(s.quantity || 0))
         const { data: createdSize, error: insErr } = await supabase
           .from('product_sizes')
@@ -285,13 +275,27 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
 }
 
 export async function deleteProduct(productId) {
-  const { error } = await supabase.from('products').delete().eq('id', productId)
+  const { data, error } = await supabase
+    .from('products')
+    .delete()
+    .eq('id', productId)
+    .select('id')
   if (error) throw error
+  if (!data || data.length === 0) {
+    throw new Error('Permission denied: you cannot delete this product.')
+  }
 }
 
 export async function deleteProductSize(sizeId) {
-  const { error } = await supabase.from('product_sizes').delete().eq('id', sizeId)
+  const { data, error } = await supabase
+    .from('product_sizes')
+    .delete()
+    .eq('id', sizeId)
+    .select('id')
   if (error) throw error
+  if (!data || data.length === 0) {
+    throw new Error('Permission denied: you cannot delete this size.')
+  }
 }
 
 export async function adjustStockAtomic({ productSizeId, mode, amount, movementType, notes }) {
@@ -321,4 +325,3 @@ export async function fetchInventoryMovements({ productId = null, limit = 200 } 
   if (error) throw error
   return data || []
 }
-

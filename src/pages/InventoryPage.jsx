@@ -11,7 +11,12 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { formatDateTime } from '../lib/constants'
+import { useLanguage } from '../context/LanguageContext'
+import {
+  formatDateTime,
+  getLowStockThreshold,
+  getStockStatus,
+} from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import {
   adjustStockAtomic,
@@ -28,8 +33,10 @@ import { MovementTypeBadge, StockLevelBadge } from '../components/ui/StatusBadge
 const PAGE_SIZE = 15
 
 export function InventoryPage() {
-  const { hasPermission } = useAuth()
+  const { settings, hasPermission } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
+  const threshold = getLowStockThreshold(settings)
 
   const [tab, setTab] = useState('stock') // 'stock' | 'history'
   const [products, setProducts] = useState([])
@@ -53,17 +60,17 @@ export function InventoryPage() {
     setLoading(true)
     try {
       const [prods, movs] = await Promise.all([
-        fetchProductsWithSizes(),
+        fetchProductsWithSizes(threshold),
         fetchInventoryMovements({ limit: 300 }),
       ])
       setProducts(prods)
       setMovements(movs)
     } catch (err) {
-      toast.error('Failed to load inventory', getErrorMessage(err))
+      toast.error(t('inventory.loadError'), getErrorMessage(err, t))
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [toast, threshold, t])
 
   useEffect(() => {
     loadAll()
@@ -81,13 +88,12 @@ export function InventoryPage() {
           category: product.category,
           color: product.color,
           image_url: product.image_url,
-          product_type: product.product_type,
-          low_stock_threshold: product.low_stock_threshold ?? 3,
+          low_stock_threshold: threshold,
         })
       }
     }
     return rows
-  }, [products])
+  }, [products, threshold])
 
   const summary = useMemo(() => {
     let available = 0
@@ -97,11 +103,12 @@ export function InventoryPage() {
     for (const r of sizeRows) {
       available += r.quantity
       sold += r.sold_quantity
-      if (r.quantity === 0) outCount += 1
-      else if (r.quantity <= r.low_stock_threshold) lowCount += 1
+      const st = getStockStatus(r.quantity, threshold)
+      if (st === 'out_of_stock') outCount += 1
+      else if (st === 'low_stock') lowCount += 1
     }
     return { available, sold, lowCount, outCount }
-  }, [sizeRows])
+  }, [sizeRows, threshold])
 
   const categories = useMemo(
     () => Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort(),
@@ -119,14 +126,13 @@ export function InventoryPage() {
         if (!match) return false
       }
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return false
-      if (stockFilter === 'out' && r.quantity !== 0) return false
-      if (stockFilter === 'low' && (r.quantity === 0 || r.quantity > r.low_stock_threshold)) {
-        return false
-      }
-      if (stockFilter === 'in' && r.quantity <= r.low_stock_threshold) return false
+      const st = getStockStatus(r.quantity, threshold)
+      if (stockFilter === 'out' && st !== 'out_of_stock') return false
+      if (stockFilter === 'low' && st !== 'low_stock') return false
+      if (stockFilter === 'in' && st !== 'in_stock') return false
       return true
     })
-  }, [sizeRows, search, categoryFilter, stockFilter])
+  }, [sizeRows, search, categoryFilter, stockFilter, threshold])
 
   const filteredMovements = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -165,15 +171,15 @@ export function InventoryPage() {
 
     const num = Number(adjustAmount)
     if (adjustAmount === '' || Number.isNaN(num)) {
-      toast.error('Invalid quantity', 'Please enter a valid number.')
+      toast.error(t('inventory.invalidQtyTitle'), t('inventory.invalidQtyDesc'))
       return
     }
     if (adjustMode === 'add' && modalRow.quantity + num < 0) {
-      toast.error('Invalid stock', 'Resulting stock cannot be negative.')
+      toast.error(t('inventory.invalidStockTitle'), t('inventory.negativeResultDesc'))
       return
     }
     if (adjustMode === 'set' && num < 0) {
-      toast.error('Invalid stock', 'Stock cannot be negative.')
+      toast.error(t('inventory.invalidStockTitle'), t('inventory.negativeStockDesc'))
       return
     }
 
@@ -186,11 +192,14 @@ export function InventoryPage() {
         movementType,
         notes: adjustNotes.trim(),
       })
-      toast.success('Inventory updated', `${modalRow.product_name} (${modalRow.size_label}) updated.`)
+      toast.success(
+        t('inventory.updatedTitle'),
+        t('inventory.updatedDesc', { name: modalRow.product_name, size: modalRow.size_label })
+      )
       setModalRow(null)
       await loadAll()
     } catch (err) {
-      toast.error('Adjustment failed', getErrorMessage(err))
+      toast.error(t('inventory.adjustFailedTitle'), getErrorMessage(err, t))
     } finally {
       setSubmitting(false)
     }
@@ -201,10 +210,8 @@ export function InventoryPage() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Inventory Management</h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Track per-size stock quantities, restock atomically, and audit all stock movements.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('inventory.title')}</h1>
+          <p className="mt-1 text-sm text-neutral-400">{t('inventory.subtitle')}</p>
         </div>
         <div className="flex rounded-xl border border-neutral-800 bg-[#1C1C1C] p-1">
           <button
@@ -215,7 +222,7 @@ export function InventoryPage() {
             }`}
           >
             <Boxes className="h-3.5 w-3.5" />
-            Stock Levels
+            {t('inventory.tabStock')}
           </button>
           <button
             type="button"
@@ -227,7 +234,7 @@ export function InventoryPage() {
             }`}
           >
             <History className="h-3.5 w-3.5" />
-            Movement History
+            {t('inventory.tabHistory')}
           </button>
         </div>
       </div>
@@ -235,11 +242,11 @@ export function InventoryPage() {
       {/* Summary Strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-          <p className="text-xs text-neutral-400">Available Pieces</p>
+          <p className="text-xs text-neutral-400">{t('inventory.availablePieces')}</p>
           <p className="mt-1 text-2xl font-bold text-white tabular-nums">{summary.available}</p>
         </div>
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-          <p className="text-xs text-neutral-400">Total Sold Pieces</p>
+          <p className="text-xs text-neutral-400">{t('inventory.totalSoldPieces')}</p>
           <p className="mt-1 text-2xl font-bold text-emerald-400 tabular-nums">{summary.sold}</p>
         </div>
         <button
@@ -248,11 +255,11 @@ export function InventoryPage() {
             setTab('stock')
             setStockFilter((prev) => (prev === 'low' ? 'all' : 'low'))
           }}
-          className="rounded-2xl border border-orange-500/30 bg-[#1C1C1C] p-4 text-left transition-colors hover:bg-orange-500/5"
+          className="rounded-2xl border border-orange-500/30 bg-[#1C1C1C] p-4 text-start transition-colors hover:bg-orange-500/5"
         >
           <p className="flex items-center gap-1.5 text-xs text-orange-400">
             <AlertTriangle className="h-3.5 w-3.5" />
-            Low Stock Sizes
+            {t('inventory.lowStockSizes')}
           </p>
           <p className="mt-1 text-2xl font-bold text-orange-400 tabular-nums">{summary.lowCount}</p>
         </button>
@@ -262,9 +269,9 @@ export function InventoryPage() {
             setTab('stock')
             setStockFilter((prev) => (prev === 'out' ? 'all' : 'out'))
           }}
-          className="rounded-2xl border border-red-500/30 bg-[#1C1C1C] p-4 text-left transition-colors hover:bg-red-500/5"
+          className="rounded-2xl border border-red-500/30 bg-[#1C1C1C] p-4 text-start transition-colors hover:bg-red-500/5"
         >
-          <p className="text-xs text-red-400">Out of Stock Sizes</p>
+          <p className="text-xs text-red-400">{t('inventory.outOfStockSizes')}</p>
           <p className="mt-1 text-2xl font-bold text-red-400 tabular-nums">{summary.outCount}</p>
         </button>
       </div>
@@ -273,13 +280,13 @@ export function InventoryPage() {
       <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
         <div className="grid gap-3 md:grid-cols-3">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+            <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search product, SKU, or size..."
-              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2 pl-10 pr-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+              placeholder={t('inventory.searchPlaceholder')}
+              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2 ps-10 pe-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
             />
           </div>
 
@@ -290,10 +297,10 @@ export function InventoryPage() {
                 onChange={(e) => setStockFilter(e.target.value)}
                 className="rounded-xl border border-neutral-800 bg-[#111111] px-3 py-2 text-sm text-white outline-none focus:border-[#FFD600]"
               >
-                <option value="all">All Stock Levels</option>
-                <option value="in">Healthy Stock</option>
-                <option value="low">Low Stock Warning</option>
-                <option value="out">Out of Stock</option>
+                <option value="all">{t('inventory.allStockLevels')}</option>
+                <option value="in">{t('stock.healthyStock')}</option>
+                <option value="low">{t('stock.lowStockWarning')}</option>
+                <option value="out">{t('stock.outOfStock')}</option>
               </select>
 
               <select
@@ -301,10 +308,10 @@ export function InventoryPage() {
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 className="rounded-xl border border-neutral-800 bg-[#111111] px-3 py-2 text-sm text-white outline-none focus:border-[#FFD600]"
               >
-                <option value="all">All Categories</option>
+                <option value="all">{t('inventory.allCategories')}</option>
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat}
+                    {t(`categories.${cat}`) || cat}
                   </option>
                 ))}
               </select>
@@ -314,28 +321,30 @@ export function InventoryPage() {
       </div>
 
       {loading ? (
-        <LoadingSpinner label="Loading inventory data..." />
+        <LoadingSpinner label={t('inventory.loading')} />
       ) : activeTotal === 0 ? (
         <EmptyState
           icon={Boxes}
-          title={tab === 'stock' ? 'No inventory items found' : 'No stock movements yet'}
-          description="Try clearing your search or filters, or add a new product first."
+          title={
+            tab === 'stock' ? t('inventory.emptyStockTitle') : t('inventory.emptyHistoryTitle')
+          }
+          description={t('inventory.emptyDesc')}
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C]">
           {tab === 'stock' ? (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-start text-sm">
                 <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                   <tr>
-                    <th className="px-4 py-3.5">Product</th>
-                    <th className="px-4 py-3.5">SKU</th>
-                    <th className="px-4 py-3.5">Size</th>
-                    <th className="px-4 py-3.5">Available</th>
-                    <th className="px-4 py-3.5">Sold</th>
-                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5">{t('inventory.colProduct')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colSku')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colSize')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colAvailable')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colSold')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colStatus')}</th>
                     {hasPermission('manage_inventory') && (
-                      <th className="px-4 py-3.5 text-right">Stock Actions</th>
+                      <th className="px-4 py-3.5 text-end">{t('inventory.colActions')}</th>
                     )}
                   </tr>
                 </thead>
@@ -358,7 +367,9 @@ export function InventoryPage() {
                             >
                               {row.product_name}
                             </Link>
-                            <p className="text-xs text-neutral-500">{row.category}</p>
+                            <p className="text-xs text-neutral-500">
+                              {t(`categories.${row.category}`) || row.category}
+                            </p>
                           </div>
                         </div>
                       </td>
@@ -379,7 +390,7 @@ export function InventoryPage() {
                         />
                       </td>
                       {hasPermission('manage_inventory') && (
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-end">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
@@ -387,7 +398,7 @@ export function InventoryPage() {
                               className="inline-flex items-center gap-1 rounded-lg bg-[#FFD600] px-2.5 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:bg-[#e6c000]"
                             >
                               <PlusCircle className="h-3.5 w-3.5" />
-                              Restock
+                              {t('common.restock')}
                             </button>
                             <button
                               type="button"
@@ -395,7 +406,7 @@ export function InventoryPage() {
                               className="inline-flex items-center gap-1 rounded-lg border border-neutral-700 bg-[#111111] px-2.5 py-1.5 text-xs font-medium text-neutral-200 transition-colors hover:border-neutral-500"
                             >
                               <SlidersHorizontal className="h-3.5 w-3.5" />
-                              Adjust
+                              {t('common.adjust')}
                             </button>
                           </div>
                         </td>
@@ -407,24 +418,24 @@ export function InventoryPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-start text-sm">
                 <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                   <tr>
-                    <th className="px-4 py-3.5">Date</th>
-                    <th className="px-4 py-3.5">Product</th>
-                    <th className="px-4 py-3.5">SKU</th>
-                    <th className="px-4 py-3.5">Size</th>
-                    <th className="px-4 py-3.5">Movement</th>
-                    <th className="px-4 py-3.5">Qty Change</th>
-                    <th className="px-4 py-3.5">User</th>
-                    <th className="px-4 py-3.5">Notes</th>
+                    <th className="px-4 py-3.5">{t('inventory.colDate')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colProduct')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colSku')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colSize')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colMovement')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colQtyChange')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colUser')}</th>
+                    <th className="px-4 py-3.5">{t('inventory.colNotes')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800/80">
                   {pagedItems.map((m) => (
                     <tr key={m.id} className="transition-colors hover:bg-neutral-800/35">
                       <td className="px-4 py-3 text-xs text-neutral-400 whitespace-nowrap">
-                        {formatDateTime(m.created_at)}
+                        {formatDateTime(m.created_at, language)}
                       </td>
                       <td className="px-4 py-3 font-medium text-white">{m.product_name}</td>
                       <td className="px-4 py-3">
@@ -441,7 +452,7 @@ export function InventoryPage() {
                         <span className="mx-1.5 text-neutral-600">→</span>
                         <span className="font-semibold text-white">{m.new_quantity}</span>
                         <span
-                          className={`ml-2 text-xs font-semibold ${
+                          className={`ms-2 text-xs font-semibold ${
                             m.quantity_delta >= 0 ? 'text-emerald-400' : 'text-red-400'
                           }`}
                         >
@@ -473,7 +484,9 @@ export function InventoryPage() {
       <Modal
         open={Boolean(modalRow)}
         onClose={() => !submitting && setModalRow(null)}
-        title={adjustMode === 'add' ? 'Add Stock (Restock)' : 'Manual Stock Adjustment'}
+        title={
+          adjustMode === 'add' ? t('inventory.modalRestockTitle') : t('inventory.modalAdjustTitle')
+        }
         subtitle={
           modalRow ? `${modalRow.product_name} (${modalRow.sku}) — ${modalRow.size_label}` : ''
         }
@@ -481,7 +494,7 @@ export function InventoryPage() {
         {modalRow && (
           <form onSubmit={handleAdjustSubmit} className="space-y-4">
             <div className="flex items-center justify-between rounded-xl border border-neutral-800 bg-[#111111] px-4 py-3">
-              <span className="text-xs text-neutral-400">Current Stock</span>
+              <span className="text-xs text-neutral-400">{t('inventory.currentStock')}</span>
               <span className="text-lg font-bold text-white tabular-nums">{modalRow.quantity}</span>
             </div>
 
@@ -497,7 +510,7 @@ export function InventoryPage() {
                   adjustMode === 'add' ? 'bg-[#FFD600] text-[#111111]' : 'text-neutral-400'
                 }`}
               >
-                Add / Subtract (+/-)
+                {t('inventory.modeAdd')}
               </button>
               <button
                 type="button"
@@ -510,13 +523,13 @@ export function InventoryPage() {
                   adjustMode === 'set' ? 'bg-[#FFD600] text-[#111111]' : 'text-neutral-400'
                 }`}
               >
-                Set Exact Quantity
+                {t('inventory.modeSet')}
               </button>
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                {adjustMode === 'add' ? 'Quantity Change (e.g. 10 or -2)' : 'New Exact Quantity'}
+                {adjustMode === 'add' ? t('inventory.labelAddAmount') : t('inventory.labelSetAmount')}
               </label>
               <input
                 type="number"
@@ -528,7 +541,7 @@ export function InventoryPage() {
               />
               {adjustAmount !== '' && !Number.isNaN(Number(adjustAmount)) && (
                 <p className="mt-1.5 text-xs text-neutral-400 tabular-nums">
-                  Resulting stock:{' '}
+                  {t('inventory.resultingStock')}{' '}
                   <span className="font-semibold text-[#FFD600]">
                     {adjustMode === 'add'
                       ? modalRow.quantity + Math.trunc(Number(adjustAmount))
@@ -540,27 +553,27 @@ export function InventoryPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Movement Reason
+                {t('inventory.movementReason')}
               </label>
               <select
                 value={movementType}
                 onChange={(e) => setMovementType(e.target.value)}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD600]"
               >
-                <option value="restock">Restock (New Shipment)</option>
-                <option value="manual_adjustment">Manual Adjustment (Count Correction)</option>
+                <option value="restock">{t('inventory.reasonRestock')}</option>
+                <option value="manual_adjustment">{t('inventory.reasonManual')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Notes (Optional)
+                {t('inventory.notesLabel')}
               </label>
               <input
                 type="text"
                 value={adjustNotes}
                 onChange={(e) => setAdjustNotes(e.target.value)}
-                placeholder="e.g. Received supplier batch #12"
+                placeholder={t('inventory.notesPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
@@ -572,7 +585,7 @@ export function InventoryPage() {
                 onClick={() => setModalRow(null)}
                 className="rounded-xl border border-neutral-700 bg-neutral-800 px-4 py-2 text-sm font-medium text-neutral-200"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -580,7 +593,7 @@ export function InventoryPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-[#FFD600] px-5 py-2 text-sm font-bold text-[#111111] hover:bg-[#e6c000] disabled:opacity-50"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Save Stock Change
+                {t('inventory.saveStockChange')}
               </button>
             </div>
           </form>
@@ -589,4 +602,3 @@ export function InventoryPage() {
     </div>
   )
 }
-

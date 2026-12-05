@@ -14,6 +14,7 @@ import { fetchStaffProfiles } from '../../services/ordersService'
 import { findCustomerByPhone } from '../../services/customersService'
 import { ProductImage } from '../products/ProductImage'
 import { useToast } from '../../context/ToastContext'
+import { useLanguage } from '../../context/LanguageContext'
 import { getErrorMessage } from '../../lib/supabase'
 
 export function OrderForm({
@@ -24,12 +25,14 @@ export function OrderForm({
   currency = 'EGP',
   onSubmit,
   onCancel,
-  submitLabel = 'Create Order',
+  submitLabel,
 }) {
   const toast = useToast()
+  const { t, language } = useLanguage()
   const isEditing = Boolean(initialOrder?.id)
+  const resolvedSubmitLabel = submitLabel || t('orders.createOrder')
 
-  const [products, setProducts] = useState([])
+  const [allProducts, setAllProducts] = useState([])
   const [staff, setStaff] = useState([])
   const [loadingCatalog, setLoadingCatalog] = useState(true)
 
@@ -85,11 +88,11 @@ export function OrderForm({
     Promise.all([fetchProductsWithSizes(), fetchStaffProfiles()])
       .then(([prods, staffList]) => {
         if (!active) return
-        setProducts(prods.filter((p) => p.is_active !== false))
+        setAllProducts(prods)
         setStaff(staffList)
       })
       .catch((err) => {
-        toast.error('Failed to load catalog', getErrorMessage(err))
+        toast.error(t('orders.form.catalogLoadError'), getErrorMessage(err, t))
       })
       .finally(() => {
         if (active) setLoadingCatalog(false)
@@ -97,12 +100,17 @@ export function OrderForm({
     return () => {
       active = false
     }
-  }, [toast])
+  }, [toast, t])
 
-  // Map product_size_id -> available stock (including current order's deducted quantity when editing!)
+  const activeProducts = useMemo(
+    () => allProducts.filter((p) => p.is_active !== false),
+    [allProducts]
+  )
+
+  // Map product_size_id -> available stock (including current order's deducted quantity when editing)
   const availableStockMap = useMemo(() => {
     const map = new Map()
-    for (const p of products) {
+    for (const p of allProducts) {
       for (const sz of p.product_sizes || []) {
         map.set(sz.id, sz.quantity)
       }
@@ -115,7 +123,7 @@ export function OrderForm({
       }
     }
     return map
-  }, [products, isEditing, initialOrder])
+  }, [allProducts, isEditing, initialOrder])
 
   const handlePhoneBlur = async () => {
     const phone = customerPhone.trim()
@@ -141,30 +149,33 @@ export function OrderForm({
     setCustomerWhatsapp(cust.whatsapp || '')
     setCustomerAddress(cust.address || '')
     setCustomerCity(cust.city || '')
-    toast.info('Customer details applied', `Loaded profile for ${cust.name}`)
+    toast.info(
+      t('orders.form.customerAppliedTitle'),
+      t('orders.form.customerAppliedDesc', { name: cust.name })
+    )
   }
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase()
     const list = q
-      ? products.filter(
+      ? activeProducts.filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
             p.sku.toLowerCase().includes(q) ||
             (p.category || '').toLowerCase().includes(q)
         )
-      : products
+      : activeProducts
     return list.slice(0, 12)
-  }, [products, productSearch])
+  }, [activeProducts, productSearch])
 
   const addProductItem = (product) => {
     const sizes = product.product_sizes || []
     if (sizes.length === 0) return
 
     const chosenSizeId =
-      product.product_type === 'unique_item'
-        ? sizes[0].id
-        : selectedSizeByProduct[product.id] || sizes.find((s) => (availableStockMap.get(s.id) ?? 0) > 0)?.id || sizes[0].id
+      selectedSizeByProduct[product.id] ||
+      sizes.find((s) => (availableStockMap.get(s.id) ?? 0) > 0)?.id ||
+      sizes[0].id
 
     const sizeObj = sizes.find((s) => s.id === chosenSizeId)
     if (!sizeObj) return
@@ -175,8 +186,12 @@ export function OrderForm({
 
     if (currentInCart + 1 > maxAvail) {
       toast.warning(
-        'Insufficient stock',
-        `Only ${maxAvail} piece(s) available for ${product.name} (${sizeObj.size_label}).`
+        t('orders.form.insufficientStockTitle'),
+        t('orders.form.insufficientStockDesc', {
+          avail: maxAvail,
+          name: product.name,
+          size: sizeObj.size_label,
+        })
       )
       return
     }
@@ -206,15 +221,29 @@ export function OrderForm({
 
   const updateItemQuantity = (idx, nextQty) => {
     const row = items[idx]
-    const maxAvail = availableStockMap.get(row.product_size_id) ?? 9999
     if (nextQty <= 0) {
       setItems((prev) => prev.filter((_, i) => i !== idx))
       return
     }
+    if (!row.product_size_id || !availableStockMap.has(row.product_size_id)) {
+      toast.error(
+        t('orders.form.missingInventoryTitle'),
+        t('orders.form.missingInventoryDesc', {
+          name: row.product_name,
+          size: row.size_label,
+        })
+      )
+      return
+    }
+    const maxAvail = availableStockMap.get(row.product_size_id)
     if (nextQty > maxAvail && status !== 'cancelled') {
       toast.warning(
-        'Stock limit reached',
-        `Only ${maxAvail} available for ${row.product_name} (${row.size_label}).`
+        t('orders.form.stockLimitTitle'),
+        t('orders.form.stockLimitDesc', {
+          avail: maxAvail,
+          name: row.product_name,
+          size: row.size_label,
+        })
       )
       return
     }
@@ -234,17 +263,30 @@ export function OrderForm({
 
   const validate = () => {
     const next = {}
-    if (!customerName.trim()) next.customer_name = 'Customer name is required.'
-    if (!customerPhone.trim()) next.customer_phone = 'Phone number is required.'
-    if (!customerAddress.trim()) next.customer_address = 'Delivery address is required.'
-    if (items.length === 0) next.items = 'Add at least one product to the order.'
+    if (!customerName.trim()) next.customer_name = t('orders.form.errNameRequired')
+    if (!customerPhone.trim()) next.customer_phone = t('orders.form.errPhoneRequired')
+    if (!customerAddress.trim()) next.customer_address = t('orders.form.errAddressRequired')
+    if (items.length === 0) next.items = t('orders.form.errNoItems')
+
     for (const item of items) {
+      if (!item.product_size_id || !availableStockMap.has(item.product_size_id)) {
+        next.items = t('orders.form.errMissingInventoryItem', {
+          name: item.product_name,
+          size: item.size_label,
+        })
+        break
+      }
       const avail = availableStockMap.get(item.product_size_id)
-      if (avail !== undefined && status !== 'cancelled' && item.quantity > avail) {
-        next.items = `Quantity for ${item.product_name} (${item.size_label}) exceeds available stock (${avail}).`
+      if (status !== 'cancelled' && item.quantity > avail) {
+        next.items = t('orders.form.errExceedsStock', {
+          name: item.product_name,
+          size: item.size_label,
+          avail,
+        })
         break
       }
     }
+
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -280,7 +322,7 @@ export function OrderForm({
         {/* Customer Details */}
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-white">Customer Information</h3>
+            <h3 className="text-sm font-semibold text-white">{t('orders.form.customerInfo')}</h3>
             {matchedCustomer && (
               <button
                 type="button"
@@ -288,7 +330,7 @@ export function OrderForm({
                 className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 hover:bg-emerald-500/20"
               >
                 <UserCheck className="h-3.5 w-3.5" />
-                Matched: {matchedCustomer.name} (Click to fill)
+                {t('orders.form.matchedCustomer', { name: matchedCustomer.name })}
               </button>
             )}
           </div>
@@ -296,17 +338,18 @@ export function OrderForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Phone Number <span className="text-red-400">*</span>
+                {t('orders.form.phoneLabel')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="tel"
+                dir="ltr"
                 value={customerPhone}
                 onChange={(e) => {
                   setCustomerPhone(e.target.value)
                   if (errors.customer_phone) setErrors((p) => ({ ...p, customer_phone: '' }))
                 }}
                 onBlur={handlePhoneBlur}
-                placeholder="e.g. 01012345678"
+                placeholder={t('orders.form.phonePlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
               {errors.customer_phone && (
@@ -316,7 +359,7 @@ export function OrderForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Customer Name <span className="text-red-400">*</span>
+                {t('orders.form.nameLabel')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
@@ -325,7 +368,7 @@ export function OrderForm({
                   setCustomerName(e.target.value)
                   if (errors.customer_name) setErrors((p) => ({ ...p, customer_name: '' }))
                 }}
-                placeholder="Facebook customer full name"
+                placeholder={t('orders.form.namePlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
               {errors.customer_name && (
@@ -335,33 +378,34 @@ export function OrderForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                WhatsApp Number (Optional)
+                {t('orders.form.whatsappLabel')}
               </label>
               <input
                 type="tel"
+                dir="ltr"
                 value={customerWhatsapp}
                 onChange={(e) => setCustomerWhatsapp(e.target.value)}
-                placeholder="Same as phone or alternate"
+                placeholder={t('orders.form.whatsappPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                City / Governorate
+                {t('orders.form.cityLabel')}
               </label>
               <input
                 type="text"
                 value={customerCity}
                 onChange={(e) => setCustomerCity(e.target.value)}
-                placeholder="e.g. Cairo, Giza, Alexandria"
+                placeholder={t('orders.form.cityPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
 
             <div className="sm:col-span-2">
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Full Delivery Address <span className="text-red-400">*</span>
+                {t('orders.form.addressLabel')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
@@ -370,7 +414,7 @@ export function OrderForm({
                   setCustomerAddress(e.target.value)
                   if (errors.customer_address) setErrors((p) => ({ ...p, customer_address: '' }))
                 }}
-                placeholder="Street, building, floor, apartment, landmark"
+                placeholder={t('orders.form.addressPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
               {errors.customer_address && (
@@ -383,38 +427,38 @@ export function OrderForm({
         {/* Product & Size Picker */}
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">Add Products to Order</h3>
-            <span className="text-xs text-neutral-400">Search by name or SKU</span>
+            <h3 className="text-sm font-semibold text-white">{t('orders.form.addProductsTitle')}</h3>
+            <span className="text-xs text-neutral-400">{t('orders.form.searchHint')}</span>
           </div>
 
           <div className="relative mb-4">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
+            <Search className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
             <input
               type="text"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
-              placeholder="Type product name or SKU (e.g. BF001)..."
-              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2.5 pl-10 pr-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+              placeholder={t('orders.form.productSearchPlaceholder')}
+              className="w-full rounded-xl border border-neutral-800 bg-[#111111] py-2.5 ps-10 pe-4 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
             />
           </div>
 
           {loadingCatalog ? (
             <div className="flex items-center justify-center py-8 text-xs text-neutral-400">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#FFD600]" />
-              Loading available products...
+              <Loader2 className="me-2 h-4 w-4 animate-spin text-[#FFD600]" />
+              {t('orders.form.loadingProducts')}
             </div>
           ) : filteredProducts.length === 0 ? (
-            <p className="py-6 text-center text-xs text-neutral-400">No matching active products.</p>
+            <p className="py-6 text-center text-xs text-neutral-400">
+              {t('orders.form.noMatchingProducts')}
+            </p>
           ) : (
-            <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+            <div className="max-h-80 space-y-2.5 overflow-y-auto pe-1">
               {filteredProducts.map((product) => {
                 const sizes = product.product_sizes || []
                 const selectedSizeId =
-                  product.product_type === 'unique_item'
-                    ? sizes[0]?.id
-                    : selectedSizeByProduct[product.id] ||
-                      sizes.find((s) => (availableStockMap.get(s.id) ?? 0) > 0)?.id ||
-                      sizes[0]?.id
+                  selectedSizeByProduct[product.id] ||
+                  sizes.find((s) => (availableStockMap.get(s.id) ?? 0) > 0)?.id ||
+                  sizes[0]?.id
 
                 const currentAvail = selectedSizeId ? availableStockMap.get(selectedSizeId) ?? 0 : 0
 
@@ -437,38 +481,32 @@ export function OrderForm({
                           <span className="font-mono-code text-[#FFD600]">{product.sku}</span>
                           <span>•</span>
                           <span className="tabular-nums">
-                            {formatCurrency(product.selling_price, currency)}
+                            {formatCurrency(product.selling_price, currency, language)}
                           </span>
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      {product.product_type === 'multi_size' ? (
-                        <select
-                          value={selectedSizeId || ''}
-                          onChange={(e) =>
-                            setSelectedSizeByProduct((prev) => ({
-                              ...prev,
-                              [product.id]: e.target.value,
-                            }))
-                          }
-                          className="rounded-lg border border-neutral-700 bg-[#1C1C1C] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFD600]"
-                        >
-                          {sizes.map((sz) => {
-                            const avail = availableStockMap.get(sz.id) ?? 0
-                            return (
-                              <option key={sz.id} value={sz.id}>
-                                {sz.size_label} ({avail} avail)
-                              </option>
-                            )
-                          })}
-                        </select>
-                      ) : (
-                        <span className="rounded-lg border border-neutral-800 bg-[#1C1C1C] px-2.5 py-1.5 text-xs text-neutral-300 tabular-nums">
-                          Qty: {currentAvail}
-                        </span>
-                      )}
+                      <select
+                        value={selectedSizeId || ''}
+                        onChange={(e) =>
+                          setSelectedSizeByProduct((prev) => ({
+                            ...prev,
+                            [product.id]: e.target.value,
+                          }))
+                        }
+                        className="rounded-lg border border-neutral-700 bg-[#1C1C1C] px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFD600]"
+                      >
+                        {sizes.map((sz) => {
+                          const avail = availableStockMap.get(sz.id) ?? 0
+                          return (
+                            <option key={sz.id} value={sz.id}>
+                              {sz.size_label} ({avail} {t('common.avail')})
+                            </option>
+                          )
+                        })}
+                      </select>
 
                       <button
                         type="button"
@@ -477,7 +515,7 @@ export function OrderForm({
                         className="inline-flex items-center gap-1 rounded-lg bg-[#FFD600] px-3 py-1.5 text-xs font-bold text-[#111111] transition-colors hover:bg-[#e6c000] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Add
+                        {t('common.add')}
                       </button>
                     </div>
                   </div>
@@ -491,21 +529,27 @@ export function OrderForm({
       {/* Right 5 cols: Order Items Cart + Totals + Status */}
       <div className="space-y-6 lg:col-span-5">
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h3 className="mb-3 text-sm font-semibold text-white">Order Items ({items.length})</h3>
+          <h3 className="mb-3 text-sm font-semibold text-white">
+            {t('orders.form.orderItemsCount', { count: items.length })}
+          </h3>
           {errors.items && <p className="mb-3 text-xs font-medium text-red-400">{errors.items}</p>}
 
           {items.length === 0 ? (
             <div className="rounded-xl border border-dashed border-neutral-800 bg-[#111111] py-10 text-center text-xs text-neutral-500">
-              Select products from the left panel to add them to this order.
+              {t('orders.form.emptyCart')}
             </div>
           ) : (
             <div className="space-y-2.5">
               {items.map((item, idx) => {
-                const maxAvail = availableStockMap.get(item.product_size_id) ?? 9999
+                const hasInventory =
+                  Boolean(item.product_size_id) && availableStockMap.has(item.product_size_id)
+                const maxAvail = hasInventory ? availableStockMap.get(item.product_size_id) : 0
                 return (
                   <div
                     key={item.product_size_id || idx}
-                    className="rounded-xl border border-neutral-800 bg-[#111111] p-3"
+                    className={`rounded-xl border bg-[#111111] p-3 ${
+                      hasInventory ? 'border-neutral-800' : 'border-red-500/40'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -513,16 +557,24 @@ export function OrderForm({
                           {item.product_name}
                         </p>
                         <p className="text-xs text-neutral-400">
-                          <span className="font-mono-code text-[#FFD600]">{item.sku}</span> • Size:{' '}
-                          <span className="text-white">{item.size_label}</span> • Stock:{' '}
-                          <span className="tabular-nums">{maxAvail}</span>
+                          <span className="font-mono-code text-[#FFD600]">{item.sku}</span> •{' '}
+                          {t('orders.form.sizeLabel')}{' '}
+                          <span className="text-white">{item.size_label}</span> •{' '}
+                          {t('orders.form.stockLabel')}{' '}
+                          <span
+                            className={`tabular-nums ${
+                              hasInventory ? '' : 'font-semibold text-red-400'
+                            }`}
+                          >
+                            {hasInventory ? maxAvail : '0 (!)'}
+                          </span>
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => updateItemQuantity(idx, 0)}
                         className="rounded-lg p-1 text-neutral-500 hover:bg-red-500/10 hover:text-red-400"
-                        title="Remove item"
+                        title={t('orders.form.removeItem')}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -557,10 +609,10 @@ export function OrderForm({
                           step="0.01"
                           value={item.unit_price}
                           onChange={(e) => updateItemPrice(idx, e.target.value)}
-                          className="w-24 rounded-lg border border-neutral-700 bg-[#1C1C1C] px-2.5 py-1 text-right text-xs text-white tabular-nums outline-none focus:border-[#FFD600]"
+                          className="w-24 rounded-lg border border-neutral-700 bg-[#1C1C1C] px-2.5 py-1 text-end text-xs text-white tabular-nums outline-none focus:border-[#FFD600]"
                         />
-                        <span className="w-20 text-right text-xs font-semibold text-[#FFD600] tabular-nums">
-                          {formatCurrency(item.quantity * item.unit_price, currency)}
+                        <span className="w-20 text-end text-xs font-semibold text-[#FFD600] tabular-nums">
+                          {formatCurrency(item.quantity * item.unit_price, currency, language)}
                         </span>
                       </div>
                     </div>
@@ -575,7 +627,7 @@ export function OrderForm({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs text-neutral-400">
-                  Shipping Fee ({currency})
+                  {t('orders.form.shippingFee', { currency })}
                 </label>
                 <input
                   type="number"
@@ -588,7 +640,7 @@ export function OrderForm({
               </div>
               <div>
                 <label className="mb-1 block text-xs text-neutral-400">
-                  Discount ({currency})
+                  {t('orders.form.discountLabel', { currency })}
                 </label>
                 <input
                   type="number"
@@ -603,23 +655,23 @@ export function OrderForm({
 
             <div className="space-y-1.5 rounded-xl bg-[#111111] p-3.5 text-sm border border-neutral-800">
               <div className="flex justify-between text-neutral-400">
-                <span>Subtotal</span>
-                <span className="tabular-nums">{formatCurrency(subtotal, currency)}</span>
+                <span>{t('orders.subtotal')}</span>
+                <span className="tabular-nums">{formatCurrency(subtotal, currency, language)}</span>
               </div>
               <div className="flex justify-between text-neutral-400">
-                <span>Shipping</span>
-                <span className="tabular-nums">{formatCurrency(shippingFee, currency)}</span>
+                <span>{t('orders.form.shippingLabel')}</span>
+                <span className="tabular-nums">{formatCurrency(shippingFee, currency, language)}</span>
               </div>
               {Number(discount) > 0 && (
                 <div className="flex justify-between text-emerald-400">
-                  <span>Discount</span>
-                  <span className="tabular-nums">-{formatCurrency(discount, currency)}</span>
+                  <span>{t('orders.discount')}</span>
+                  <span className="tabular-nums">-{formatCurrency(discount, currency, language)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-neutral-800 pt-2 text-base font-bold text-white">
-                <span>Final Total</span>
+                <span>{t('orders.finalTotal')}</span>
                 <span className="text-[#FFD600] tabular-nums">
-                  {formatCurrency(finalTotal, currency)}
+                  {formatCurrency(finalTotal, currency, language)}
                 </span>
               </div>
             </div>
@@ -631,7 +683,7 @@ export function OrderForm({
           {!isEditing && (
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                Initial Order Status
+                {t('orders.form.initialStatus')}
               </label>
               <select
                 value={status}
@@ -640,43 +692,43 @@ export function OrderForm({
               >
                 {ORDER_STATUSES.filter((s) => s.value !== 'cancelled').map((s) => (
                   <option key={s.value} value={s.value}>
-                    {s.label}
+                    {t(`statuses.${s.value}`)}
                   </option>
                 ))}
               </select>
               <p className="mt-1.5 text-[11px] text-neutral-400">
-                {status === 'new'
-                  ? 'Stock will be reserved/deducted once the order is Confirmed.'
-                  : 'Stock will be deducted immediately upon creating this order.'}
+                {status === 'new' ? t('orders.form.statusHintNew') : t('orders.form.statusHintDeduct')}
               </p>
             </div>
           )}
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-              Assigned Moderator
+              {t('orders.form.assignedModerator')}
             </label>
             <select
               value={assignedModeratorId}
               onChange={(e) => setAssignedModeratorId(e.target.value)}
               className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD600]"
             >
-              <option value="">Assign to me</option>
+              <option value="">{t('orders.form.assignToMe')}</option>
               {staff.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.full_name} ({m.role})
+                  {m.full_name} ({t(`common.${m.role}`)})
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-300">Order Notes</label>
+            <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+              {t('orders.orderNotes')}
+            </label>
             <textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Delivery time instructions, Facebook message reference..."
+              placeholder={t('orders.form.notesPlaceholder')}
               className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
             />
           </div>
@@ -688,7 +740,7 @@ export function OrderForm({
                 onClick={onCancel}
                 className="rounded-xl border border-neutral-700 bg-[#111111] px-4 py-2.5 text-sm font-medium text-neutral-200 hover:bg-neutral-800"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             )}
             <button
@@ -701,7 +753,7 @@ export function OrderForm({
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
-              {submitLabel}
+              {resolvedSubmitLabel}
             </button>
           </div>
         </div>
@@ -709,4 +761,3 @@ export function OrderForm({
     </form>
   )
 }
-

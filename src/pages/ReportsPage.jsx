@@ -3,7 +3,13 @@ import { Link } from 'react-router-dom'
 import { BarChart3, Boxes, Calendar, DollarSign, Package, ShoppingBag } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { ORDER_STATUSES, formatCurrency } from '../lib/constants'
+import { useLanguage } from '../context/LanguageContext'
+import {
+  ORDER_STATUSES,
+  formatCurrency,
+  getLowStockThreshold,
+  getStockStatus,
+} from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { fetchProductsWithSizes } from '../services/productsService'
 import { fetchOrders } from '../services/ordersService'
@@ -38,7 +44,9 @@ function getDateBounds(preset, customFrom, customTo) {
 export function ReportsPage() {
   const { settings } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
   const currency = settings?.currency || 'EGP'
+  const threshold = getLowStockThreshold(settings)
 
   const [products, setProducts] = useState([])
   const [orders, setOrders] = useState([])
@@ -51,15 +59,18 @@ export function ReportsPage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [prods, ords] = await Promise.all([fetchProductsWithSizes(), fetchOrders()])
+      const [prods, ords] = await Promise.all([
+        fetchProductsWithSizes(threshold),
+        fetchOrders(),
+      ])
       setProducts(prods)
       setOrders(ords)
     } catch (err) {
-      toast.error('Failed to load reports', getErrorMessage(err))
+      toast.error(t('reports.loadError'), getErrorMessage(err, t))
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [toast, threshold, t])
 
   useEffect(() => {
     loadData()
@@ -102,7 +113,7 @@ export function ReportsPage() {
         prevP.revenue += Number(item.line_total || 0)
         productMap.set(pKey, prevP)
 
-        const sKey = item.size_label || 'Unique'
+        const sKey = item.size_label || '—'
         const prevS = sizeMap.get(sKey) || { size_label: sKey, units: 0, revenue: 0 }
         prevS.units += item.quantity
         prevS.revenue += Number(item.line_total || 0)
@@ -124,20 +135,19 @@ export function ReportsPage() {
       return { ...st, count, pct }
     })
 
-    // Revenue over time buckets
     const dayMap = new Map()
     const cursor = new Date(start)
     cursor.setHours(0, 0, 0, 0)
     const endDay = new Date(end)
     endDay.setHours(23, 59, 59, 999)
+    const locale = language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
 
-    // Guard against huge custom ranges
     let guard = 0
     while (cursor <= endDay && guard < 90) {
       const key = cursor.toISOString().slice(0, 10)
       dayMap.set(key, {
         key,
-        label: cursor.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        label: cursor.toLocaleDateString(locale, { month: 'short', day: 'numeric' }),
         fullLabel: key,
         revenue: 0,
         orders: 0,
@@ -164,7 +174,7 @@ export function ReportsPage() {
     const lowStockList = []
     for (const p of products) {
       for (const sz of p.product_sizes || []) {
-        if (sz.quantity <= (p.low_stock_threshold ?? 3)) {
+        if (getStockStatus(sz.quantity, threshold) !== 'in_stock') {
           lowStockList.push({
             id: sz.id,
             product_id: p.id,
@@ -172,7 +182,7 @@ export function ReportsPage() {
             sku: p.sku,
             size_label: sz.size_label,
             quantity: sz.quantity,
-            threshold: p.low_stock_threshold ?? 3,
+            threshold,
           })
         }
       }
@@ -191,27 +201,25 @@ export function ReportsPage() {
       revenueSeries: Array.from(dayMap.values()),
       lowStockList,
     }
-  }, [filteredOrders, products, start, end])
+  }, [filteredOrders, products, start, end, threshold, language])
 
-  if (loading) return <LoadingSpinner label="Calculating analytics from database..." />
+  if (loading) return <LoadingSpinner label={t('reports.loading')} />
 
   return (
     <div className="space-y-6">
       {/* Header + Date Filter */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Reports &amp; Analytics</h1>
-          <p className="mt-1 text-sm text-neutral-400">
-            Sales performance, top-selling sizes, and inventory health from live records.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('reports.title')}</h1>
+          <p className="mt-1 text-sm text-neutral-400">{t('reports.subtitle')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { id: 'today', label: 'Today' },
-            { id: 'week', label: 'This Week' },
-            { id: 'month', label: 'This Month' },
-            { id: 'custom', label: 'Custom Range' },
+            { id: 'today', label: t('reports.today') },
+            { id: 'week', label: t('reports.thisWeek') },
+            { id: 'month', label: t('reports.thisMonth') },
+            { id: 'custom', label: t('reports.customRange') },
           ].map((btn) => (
             <button
               key={btn.id}
@@ -238,7 +246,7 @@ export function ReportsPage() {
             onChange={(e) => setCustomFrom(e.target.value)}
             className="rounded-xl border border-neutral-800 bg-[#111111] px-3 py-1.5 text-sm text-white outline-none focus:border-[#FFD600]"
           />
-          <span className="text-xs text-neutral-400">to</span>
+          <span className="text-xs text-neutral-400">{t('common.to')}</span>
           <input
             type="date"
             value={customTo}
@@ -252,18 +260,18 @@ export function ReportsPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-neutral-400">Total Sales</span>
+            <span className="text-xs text-neutral-400">{t('reports.totalSales')}</span>
             <DollarSign className="h-4 w-4 text-[#FFD600]" />
           </div>
           <p className="mt-2 text-2xl font-bold text-[#FFD600] tabular-nums">
-            {formatCurrency(analytics.totalSales, currency)}
+            {formatCurrency(analytics.totalSales, currency, language)}
           </p>
-          <p className="mt-1 text-[11px] text-neutral-500">Excludes cancelled orders</p>
+          <p className="mt-1 text-[11px] text-neutral-500">{t('reports.excludesCancelled')}</p>
         </div>
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-neutral-400">Total Orders</span>
+            <span className="text-xs text-neutral-400">{t('reports.totalOrders')}</span>
             <ShoppingBag className="h-4 w-4 text-white" />
           </div>
           <p className="mt-2 text-2xl font-bold text-white tabular-nums">
@@ -273,7 +281,7 @@ export function ReportsPage() {
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-neutral-400">Total Sold Pieces</span>
+            <span className="text-xs text-neutral-400">{t('reports.totalSoldPieces')}</span>
             <Package className="h-4 w-4 text-emerald-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-emerald-400 tabular-nums">
@@ -283,14 +291,15 @@ export function ReportsPage() {
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="flex items-center justify-between">
-            <span className="text-xs text-neutral-400">Available Inventory</span>
+            <span className="text-xs text-neutral-400">{t('reports.availableInventory')}</span>
             <Boxes className="h-4 w-4 text-sky-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-white tabular-nums">
-            {analytics.availableInventory} pcs
+            {analytics.availableInventory} {t('common.pcs')}
           </p>
           <p className="mt-1 text-[11px] text-neutral-500 tabular-nums">
-            Stock cost: {formatCurrency(analytics.inventoryCostValue, currency)}
+            {t('reports.stockCost')}{' '}
+            {formatCurrency(analytics.inventoryCostValue, currency, language)}
           </p>
         </div>
       </div>
@@ -300,13 +309,13 @@ export function ReportsPage() {
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5 lg:col-span-2">
           <div className="mb-4 flex items-center gap-2">
             <BarChart3 className="h-4 w-4 text-[#FFD600]" />
-            <h2 className="text-sm font-semibold text-white">Revenue Over Time</h2>
+            <h2 className="text-sm font-semibold text-white">{t('reports.revenueOverTime')}</h2>
           </div>
           <SalesBarChart data={analytics.revenueSeries} currency={currency} height={240} />
         </div>
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h2 className="mb-4 text-sm font-semibold text-white">Orders by Status</h2>
+          <h2 className="mb-4 text-sm font-semibold text-white">{t('reports.ordersByStatus')}</h2>
           <div className="space-y-3">
             {analytics.statusBreakdown.map((st) => (
               <div key={st.value} className="space-y-1.5">
@@ -331,9 +340,13 @@ export function ReportsPage() {
       {/* Best-Selling Products & Best-Selling Sizes & Low Stock */}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h2 className="mb-4 text-sm font-semibold text-white">Best-Selling Products</h2>
+          <h2 className="mb-4 text-sm font-semibold text-white">
+            {t('reports.bestSellingProducts')}
+          </h2>
           {analytics.bestProducts.length === 0 ? (
-            <p className="py-8 text-center text-xs text-neutral-500">No sales in this range.</p>
+            <p className="py-8 text-center text-xs text-neutral-500">
+              {t('reports.noSalesInRange')}
+            </p>
           ) : (
             <div className="space-y-2.5">
               {analytics.bestProducts.map((p) => (
@@ -345,10 +358,12 @@ export function ReportsPage() {
                     <p className="truncate text-sm font-medium text-white">{p.name}</p>
                     <p className="font-mono-code text-[11px] text-[#FFD600]">{p.sku}</p>
                   </div>
-                  <div className="text-right shrink-0 tabular-nums">
-                    <p className="text-sm font-bold text-white">{p.units} pcs</p>
+                  <div className="text-end shrink-0 tabular-nums">
+                    <p className="text-sm font-bold text-white">
+                      {p.units} {t('common.pcs')}
+                    </p>
                     <p className="text-[11px] text-emerald-400">
-                      {formatCurrency(p.revenue, currency)}
+                      {formatCurrency(p.revenue, currency, language)}
                     </p>
                   </div>
                 </div>
@@ -358,9 +373,13 @@ export function ReportsPage() {
         </div>
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
-          <h2 className="mb-4 text-sm font-semibold text-white">Best-Selling Sizes</h2>
+          <h2 className="mb-4 text-sm font-semibold text-white">
+            {t('reports.bestSellingSizes')}
+          </h2>
           {analytics.bestSizes.length === 0 ? (
-            <p className="py-8 text-center text-xs text-neutral-500">No size sales in this range.</p>
+            <p className="py-8 text-center text-xs text-neutral-500">
+              {t('reports.noSizeSalesInRange')}
+            </p>
           ) : (
             <div className="space-y-2.5">
               {analytics.bestSizes.map((sz) => (
@@ -369,10 +388,12 @@ export function ReportsPage() {
                   className="flex items-center justify-between rounded-xl border border-neutral-800 bg-[#111111] px-4 py-3"
                 >
                   <span className="text-sm font-semibold text-white">{sz.size_label}</span>
-                  <div className="text-right tabular-nums">
-                    <span className="text-sm font-bold text-[#FFD600]">{sz.units} pcs</span>
-                    <span className="ml-2 text-xs text-neutral-400">
-                      ({formatCurrency(sz.revenue, currency)})
+                  <div className="text-end tabular-nums">
+                    <span className="text-sm font-bold text-[#FFD600]">
+                      {sz.units} {t('common.pcs')}
+                    </span>
+                    <span className="ms-2 text-xs text-neutral-400">
+                      ({formatCurrency(sz.revenue, currency, language)})
                     </span>
                   </div>
                 </div>
@@ -383,15 +404,15 @@ export function ReportsPage() {
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Low Stock Products</h2>
+            <h2 className="text-sm font-semibold text-white">{t('reports.lowStockProducts')}</h2>
             <Link to="/inventory" className="text-xs font-medium text-[#FFD600] hover:underline">
-              Manage
+              {t('common.manage')}
             </Link>
           </div>
           {analytics.lowStockList.length === 0 ? (
-            <p className="py-8 text-center text-xs text-emerald-400">No low stock items.</p>
+            <p className="py-8 text-center text-xs text-emerald-400">{t('reports.noLowStock')}</p>
           ) : (
-            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pe-1">
               {analytics.lowStockList.map((item) => (
                 <Link
                   key={item.id}
@@ -414,4 +435,3 @@ export function ReportsPage() {
     </div>
   )
 }
-

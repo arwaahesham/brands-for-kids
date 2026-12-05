@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { useLanguage } from '../context/LanguageContext'
 import { getErrorMessage } from '../lib/supabase'
 import { createOrderAtomic } from '../services/ordersService'
 import { fetchCustomerById } from '../services/customersService'
@@ -12,6 +13,7 @@ import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 export function CreateOrderPage() {
   const { user, settings } = useAuth()
   const toast = useToast()
+  const { t } = useLanguage()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const prefillCustomerId = searchParams.get('customerId')
@@ -30,16 +32,16 @@ export function CreateOrderPage() {
   const handleCreate = async (payload) => {
     try {
       const orderId = await createOrderAtomic(payload)
-      toast.success('Order created', 'Order saved and inventory updated accurately.')
+      toast.success(t('orders.createdTitle'), t('orders.createdDesc'))
       navigate(`/orders/${orderId}`)
     } catch (err) {
-      toast.error('Could not create order', getErrorMessage(err))
+      toast.error(t('orders.createErrorTitle'), getErrorMessage(err, t))
       throw err
     }
   }
 
   if (loadingPrefill) {
-    return <LoadingSpinner label="Preparing order form..." />
+    return <LoadingSpinner label={t('orders.preparingForm')} />
   }
 
   return (
@@ -49,13 +51,11 @@ export function CreateOrderPage() {
           to="/orders"
           className="rounded-xl border border-neutral-800 bg-[#1C1C1C] p-2 text-neutral-400 transition-colors hover:text-white"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
         </Link>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Create New Order</h1>
-          <p className="text-sm text-neutral-400">
-            Enter customer phone to reuse existing records, pick items, and submit.
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('orders.createTitle')}</h1>
+          <p className="text-sm text-neutral-400">{t('orders.createSubtitle')}</p>
         </div>
       </div>
 
@@ -66,9 +66,8 @@ export function CreateOrderPage() {
         currency={settings?.currency || 'EGP'}
         onSubmit={handleCreate}
         onCancel={() => navigate('/orders')}
-        submitLabel="Create Order"
+        submitLabel={t('orders.createOrder')}
       />
     </div>
   )
 }
-
