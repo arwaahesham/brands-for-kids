@@ -59,7 +59,7 @@ export function ToastProvider({ children }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-[100] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0 no-print"
+        className="fixed bottom-4 end-4 z-[100] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0 no-print"
       >
         {toasts.map((item) => {
           const style = TOAST_STYLES[item.type] || TOAST_STYLES.info

@@ -1,27 +1,34 @@
 import { useCallback, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   CheckCircle2,
   Edit3,
+  FileText,
   History,
   MapPin,
   MessageCircle,
   Phone,
   Printer,
   ShieldCheck,
+  Trash2,
+  Truck,
   User,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { useLanguage } from '../context/LanguageContext'
 import { ORDER_STATUSES, formatCurrency, formatDateTime } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import {
+  deleteOrderAtomic,
   fetchOrderById,
   updateOrderAtomic,
   updateOrderStatusAtomic,
 } from '../services/ordersService'
 import { OrderForm } from '../components/orders/OrderForm'
+import { OrderPrintSheet } from '../components/orders/OrderPrintSheet'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { OrderStatusBadge } from '../components/ui/StatusBadge'
@@ -29,8 +36,9 @@ import { OrderStatusBadge } from '../components/ui/StatusBadge'
 export function OrderDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { settings, hasPermission } = useAuth()
+  const { settings, hasPermission, isAdmin } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
   const currency = settings?.currency || 'EGP'
 
   const [order, setOrder] = useState(null)
@@ -38,6 +46,10 @@ export function OrderDetailPage() {
   const [editMode, setEditMode] = useState(false)
   const [statusLoading, setStatusLoading] = useState(false)
   const [cancelConfirm, setCancelConfirm] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [printType, setPrintType] = useState(null)
+  const canDeleteOrder = isAdmin || hasPermission('delete_records')
 
   const loadOrder = useCallback(async () => {
     setLoading(true)
@@ -45,12 +57,12 @@ export function OrderDetailPage() {
       const data = await fetchOrderById(id)
       setOrder(data)
     } catch (err) {
-      toast.error('Order not found', getErrorMessage(err))
+      toast.error(t('orders.notFoundTitle'), getErrorMessage(err, t))
       navigate('/orders')
     } finally {
       setLoading(false)
     }
-  }, [id, navigate, toast])
+  }, [id, navigate, toast, t])
 
   useEffect(() => {
     loadOrder()
@@ -69,11 +81,14 @@ export function OrderDetailPage() {
     setStatusLoading(true)
     try {
       await updateOrderStatusAtomic(id, nextStatus, `Status changed to ${nextStatus}`)
-      toast.success('Order updated', `Status set to ${nextStatus}.`)
+      toast.success(
+        t('orders.statusUpdatedTitle'),
+        t('orders.statusUpdatedDesc', { status: t(`statuses.${nextStatus}`) })
+      )
       setCancelConfirm(false)
       await loadOrder()
     } catch (err) {
-      toast.error('Cannot update status', getErrorMessage(err))
+      toast.error(t('orders.statusUpdateErrorTitle'), getErrorMessage(err, t))
     } finally {
       setStatusLoading(false)
     }
@@ -82,16 +97,39 @@ export function OrderDetailPage() {
   const handleEditSave = async (payload) => {
     try {
       await updateOrderAtomic(id, payload)
-      toast.success('Order updated', 'Items and customer details saved.')
+      toast.success(t('orders.orderUpdatedTitle'), t('orders.orderUpdatedDesc'))
       setEditMode(false)
       await loadOrder()
     } catch (err) {
-      toast.error('Update failed', getErrorMessage(err))
+      toast.error(t('orders.orderUpdateErrorTitle'), getErrorMessage(err, t))
       throw err
     }
   }
 
-  if (loading) return <LoadingSpinner label="Loading order details..." />
+  const handleDeleteOrder = async () => {
+    if (!order) return
+    setDeleting(true)
+    try {
+      await deleteOrderAtomic(order.id, { stockDeducted: Boolean(order.stock_deducted) })
+      toast.success(
+        t('orders.deletedTitle'),
+        order.stock_deducted
+          ? t('orders.deletedDescDeducted', { number: order.order_number })
+          : t('orders.deletedDescNormal', { number: order.order_number })
+      )
+      navigate('/orders')
+    } catch (err) {
+      toast.error(t('orders.deleteErrorTitle'), getErrorMessage(err, t))
+      setDeleting(false)
+    }
+  }
+
+  const handlePrint = (type) => {
+    flushSync(() => setPrintType(type))
+    window.print()
+  }
+
+  if (loading) return <LoadingSpinner label={t('orders.detailLoading')} />
   if (!order) return null
 
   return (
@@ -103,7 +141,7 @@ export function OrderDetailPage() {
             to="/orders"
             className="rounded-xl border border-neutral-800 bg-[#1C1C1C] p-2 text-neutral-400 transition-colors hover:text-white"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
@@ -119,12 +157,14 @@ export function OrderDetailPage() {
                 }`}
               >
                 <ShieldCheck className="h-3 w-3" />
-                {order.stock_deducted ? 'Stock Deducted' : 'Stock Not Deducted'}
+                {order.stock_deducted ? t('orders.stockDeducted') : t('orders.stockNotDeducted')}
               </span>
             </div>
             <p className="mt-0.5 text-xs text-neutral-400">
-              Created {formatDateTime(order.created_at)}
-              {order.assigned_moderator_name ? ` • Moderator: ${order.assigned_moderator_name}` : ''}
+              {t('orders.createdAtPrefix')} {formatDateTime(order.created_at, language)}
+              {order.assigned_moderator_name
+                ? ` • ${t('orders.moderatorPrefix')} ${order.assigned_moderator_name}`
+                : ''}
             </p>
           </div>
         </div>
@@ -132,11 +172,19 @@ export function OrderDetailPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => handlePrint('invoice')}
             className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-[#1C1C1C] px-4 py-2 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-500 hover:text-white"
           >
-            <Printer className="h-4 w-4" />
-            Print Slip
+            <FileText className="h-4 w-4" />
+            {t('orderConfig.printInvoice')}
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePrint('waybill')}
+            className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-[#1C1C1C] px-4 py-2 text-sm font-medium text-neutral-200 transition-colors hover:border-neutral-500 hover:text-white"
+          >
+            <Truck className="h-4 w-4" />
+            {t('orderConfig.printWaybill')}
           </button>
           {hasPermission('manage_orders') && (
             <button
@@ -145,25 +193,24 @@ export function OrderDetailPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-[#FFD600] px-4 py-2 text-sm font-bold text-[#111111] transition-colors hover:bg-[#e6c000]"
             >
               <Edit3 className="h-4 w-4" />
-              {editMode ? 'Cancel Edit' : 'Edit Order'}
+              {editMode ? t('orders.cancelEdit') : t('orders.editOrder')}
+            </button>
+          )}
+          {canDeleteOrder && (
+            <button
+              type="button"
+              onClick={() => setDeleteConfirm(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-400 transition-colors hover:bg-red-500/20"
+            >
+              <Trash2 className="h-4 w-4" />
+              {t('orders.deleteOrder')}
             </button>
           )}
         </div>
       </div>
 
-      {/* Print Header (visible only when printing) */}
-      <div className="hidden print-only border-b border-neutral-300 pb-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold">{settings?.brand_name || 'Brands for Kids'}</h2>
-            {settings?.store_phone && <p className="text-xs">{settings.store_phone}</p>}
-          </div>
-          <div className="text-right">
-            <p className="font-mono-code text-lg font-bold">{order.order_number}</p>
-            <p className="text-xs">{formatDateTime(order.created_at)}</p>
-          </div>
-        </div>
-      </div>
+      {/* Printable document (invoice / waybill) — shown only when printing */}
+      <OrderPrintSheet order={order} type={printType} settings={settings} currency={currency} />
 
       {editMode ? (
         <OrderForm
@@ -171,7 +218,7 @@ export function OrderDetailPage() {
           currency={currency}
           onSubmit={handleEditSave}
           onCancel={() => setEditMode(false)}
-          submitLabel="Save Order Changes"
+          submitLabel={t('orders.form.saveOrderChanges')}
         />
       ) : (
         <>
@@ -179,7 +226,7 @@ export function OrderDetailPage() {
           {hasPermission('manage_orders') && (
             <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4 no-print">
               <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                Update Order Status
+                {t('orders.updateOrderStatus')}
               </p>
               <div className="flex flex-wrap gap-2">
                 {ORDER_STATUSES.map((st) => {
@@ -200,7 +247,7 @@ export function OrderDetailPage() {
                       }`}
                     >
                       {active && <CheckCircle2 className="h-3.5 w-3.5" />}
-                      {st.label}
+                      {t(`statuses.${st.value}`)}
                     </button>
                   )
                 })}
@@ -210,15 +257,15 @@ export function OrderDetailPage() {
 
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Customer Info */}
-            <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5 print-card">
+            <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5 no-print">
               <div className="mb-4 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-white">Customer Information</h3>
+                <h3 className="text-sm font-semibold text-white">{t('orders.customerInfo')}</h3>
                 {order.customer_id && (
                   <Link
                     to={`/customers/${order.customer_id}`}
                     className="text-xs font-medium text-[#FFD600] hover:underline no-print"
                   >
-                    View Profile
+                    {t('orders.viewProfile')}
                   </Link>
                 )}
               </div>
@@ -235,7 +282,7 @@ export function OrderDetailPage() {
                   <div className="flex items-start gap-2.5">
                     <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                     <span className="font-mono-code text-neutral-200">
-                      WhatsApp: {order.customer_whatsapp}
+                      {t('orders.whatsappPrefix')} {order.customer_whatsapp}
                     </span>
                   </div>
                 )}
@@ -253,7 +300,7 @@ export function OrderDetailPage() {
               {order.notes && (
                 <div className="mt-4 rounded-xl border border-neutral-800 bg-[#111111] p-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                    Order Notes
+                    {t('orders.orderNotes')}
                   </p>
                   <p className="mt-1 text-xs text-neutral-200">{order.notes}</p>
                 </div>
@@ -261,20 +308,20 @@ export function OrderDetailPage() {
             </div>
 
             {/* Order Items & Totals */}
-            <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C] lg:col-span-2 print-card">
+            <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C] lg:col-span-2 no-print">
               <div className="border-b border-neutral-800 px-5 py-4">
-                <h3 className="text-sm font-semibold text-white">Order Items</h3>
+                <h3 className="text-sm font-semibold text-white">{t('orders.orderItems')}</h3>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full text-start text-sm">
                   <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                     <tr>
-                      <th className="px-5 py-3">Product</th>
-                      <th className="px-5 py-3">SKU</th>
-                      <th className="px-5 py-3">Size</th>
-                      <th className="px-5 py-3 text-right">Qty</th>
-                      <th className="px-5 py-3 text-right">Unit Price</th>
-                      <th className="px-5 py-3 text-right">Total</th>
+                      <th className="px-5 py-3">{t('orders.colProduct')}</th>
+                      <th className="px-5 py-3">{t('orders.colSku')}</th>
+                      <th className="px-5 py-3">{t('orders.colSize')}</th>
+                      <th className="px-5 py-3 text-end">{t('orders.colQty')}</th>
+                      <th className="px-5 py-3 text-end">{t('orders.colUnitPrice')}</th>
+                      <th className="px-5 py-3 text-end">{t('orders.colTotal')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/80">
@@ -285,14 +332,14 @@ export function OrderDetailPage() {
                           <span className="font-mono-code text-xs text-[#FFD600]">{item.sku}</span>
                         </td>
                         <td className="px-5 py-3 text-neutral-300">{item.size_label}</td>
-                        <td className="px-5 py-3 text-right font-semibold text-white tabular-nums">
+                        <td className="px-5 py-3 text-end font-semibold text-white tabular-nums">
                           {item.quantity}
                         </td>
-                        <td className="px-5 py-3 text-right text-neutral-300 tabular-nums">
-                          {formatCurrency(item.unit_price, currency)}
+                        <td className="px-5 py-3 text-end text-neutral-300 tabular-nums">
+                          {formatCurrency(item.unit_price, currency, language)}
                         </td>
-                        <td className="px-5 py-3 text-right font-semibold text-white tabular-nums">
-                          {formatCurrency(item.line_total, currency)}
+                        <td className="px-5 py-3 text-end font-semibold text-white tabular-nums">
+                          {formatCurrency(item.line_total, currency, language)}
                         </td>
                       </tr>
                     ))}
@@ -301,29 +348,31 @@ export function OrderDetailPage() {
               </div>
 
               <div className="border-t border-neutral-800 bg-[#141414] px-5 py-4">
-                <div className="ml-auto max-w-xs space-y-1.5 text-sm">
+                <div className="ms-auto max-w-xs space-y-1.5 text-sm">
                   <div className="flex justify-between text-neutral-400">
-                    <span>Subtotal</span>
-                    <span className="tabular-nums">{formatCurrency(order.subtotal, currency)}</span>
+                    <span>{t('orders.subtotal')}</span>
+                    <span className="tabular-nums">
+                      {formatCurrency(order.subtotal, currency, language)}
+                    </span>
                   </div>
                   <div className="flex justify-between text-neutral-400">
-                    <span>Shipping Fees</span>
+                    <span>{t('orders.shippingFees')}</span>
                     <span className="tabular-nums">
-                      {formatCurrency(order.shipping_fee, currency)}
+                      {formatCurrency(order.shipping_fee, currency, language)}
                     </span>
                   </div>
                   {Number(order.discount) > 0 && (
                     <div className="flex justify-between text-emerald-400">
-                      <span>Discount</span>
+                      <span>{t('orders.discount')}</span>
                       <span className="tabular-nums">
-                        -{formatCurrency(order.discount, currency)}
+                        -{formatCurrency(order.discount, currency, language)}
                       </span>
                     </div>
                   )}
                   <div className="flex justify-between border-t border-neutral-800 pt-2 text-base font-bold text-white">
-                    <span>Final Total</span>
+                    <span>{t('orders.finalTotal')}</span>
                     <span className="text-[#FFD600] tabular-nums">
-                      {formatCurrency(order.final_total, currency)}
+                      {formatCurrency(order.final_total, currency, language)}
                     </span>
                   </div>
                 </div>
@@ -335,7 +384,7 @@ export function OrderDetailPage() {
           <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C] no-print">
             <div className="flex items-center gap-2 border-b border-neutral-800 px-5 py-4">
               <History className="h-4 w-4 text-[#FFD600]" />
-              <h3 className="text-sm font-semibold text-white">Order Status History</h3>
+              <h3 className="text-sm font-semibold text-white">{t('orders.statusHistory')}</h3>
             </div>
             <div className="divide-y divide-neutral-800/80">
               {(order.history || []).map((entry) => (
@@ -355,7 +404,7 @@ export function OrderDetailPage() {
                   </div>
                   <div className="text-xs text-neutral-400">
                     <span className="text-neutral-200">{entry.changed_by_name}</span> •{' '}
-                    {formatDateTime(entry.created_at)}
+                    {formatDateTime(entry.created_at, language)}
                   </div>
                 </div>
               ))}
@@ -369,11 +418,24 @@ export function OrderDetailPage() {
         onClose={() => setCancelConfirm(false)}
         onConfirm={() => executeStatusUpdate('cancelled')}
         loading={statusLoading}
-        title="Cancel Order & Restore Stock"
-        message={`Order ${order.order_number} currently has deducted stock. Cancelling this order will automatically restore all item quantities back to inventory. Continue?`}
-        confirmLabel="Cancel Order & Restore Stock"
+        title={t('orders.cancelModalTitle')}
+        message={t('orders.cancelModalMsg', { number: order.order_number })}
+        confirmLabel={t('orders.cancelModalConfirm')}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirm}
+        onClose={() => setDeleteConfirm(false)}
+        onConfirm={handleDeleteOrder}
+        loading={deleting}
+        title={t('orders.deleteModalTitle')}
+        message={
+          order.stock_deducted
+            ? t('orders.deleteModalMsgDeducted', { number: order.order_number })
+            : t('orders.deleteModalMsgNormal', { number: order.order_number })
+        }
+        confirmLabel={t('orders.deleteModalConfirm')}
       />
     </div>
   )
 }
-

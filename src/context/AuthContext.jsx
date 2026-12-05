@@ -4,6 +4,29 @@ import { DEFAULT_CURRENCY, DEFAULT_LOW_STOCK_THRESHOLD } from '../lib/constants'
 
 const AuthContext = createContext(null)
 
+function readAuthFlowFromUrl() {
+  try {
+    const search = new URLSearchParams(window.location.search)
+    const hashRaw = window.location.hash.startsWith('#')
+      ? window.location.hash.slice(1)
+      : window.location.hash
+    const hash = new URLSearchParams(hashRaw)
+
+    const type = search.get('type') || hash.get('type') || ''
+    const error = search.get('error') || hash.get('error') || ''
+    const errorCode = search.get('error_code') || hash.get('error_code') || ''
+    const errorDescription =
+      search.get('error_description') || hash.get('error_description') || ''
+
+    return {
+      flowType: type === 'invite' || type === 'recovery' ? type : null,
+      urlError: error || errorCode || errorDescription ? { error, errorCode, errorDescription } : null,
+    }
+  } catch {
+    return { flowType: null, urlError: null }
+  }
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [user, setUser] = useState(null)
@@ -17,6 +40,8 @@ export function AuthProvider({ children }) {
     store_address: '',
   })
   const [loading, setLoading] = useState(true)
+  const [authFlowMode, setAuthFlowMode] = useState(() => readAuthFlowFromUrl().flowType)
+  const [authUrlError, setAuthUrlError] = useState(() => readAuthFlowFromUrl().urlError)
 
   const loadUserProfileAndSettings = useCallback(async (authUser) => {
     if (!supabase || !authUser) {
@@ -36,7 +61,7 @@ export function AuthProvider({ children }) {
         id: authUser.id,
         full_name: authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'User',
         email: authUser.email,
-        role: 'moderator',
+        role: authUser.app_metadata?.role === 'admin' ? 'admin' : 'moderator',
         permissions: {
           manage_products: true,
           manage_inventory: true,
@@ -62,20 +87,28 @@ export function AuthProvider({ children }) {
 
     let mounted = true
 
-    supabase.auth.getSession().then(async ({ data: { session: currentSession } }) => {
-      if (!mounted) return
-      setSession(currentSession)
-      setUser(currentSession?.user ?? null)
-      if (currentSession?.user) {
-        await loadUserProfileAndSettings(currentSession.user)
-      }
-      if (mounted) setLoading(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session: currentSession } }) => {
+        if (!mounted) return
+        setSession(currentSession)
+        setUser(currentSession?.user ?? null)
+        if (currentSession?.user) {
+          await loadUserProfileAndSettings(currentSession.user)
+        }
+        if (mounted) setLoading(false)
+      })
+      .catch(() => {
+        if (mounted) setLoading(false)
+      })
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange(async (event, nextSession) => {
       if (!mounted) return
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthFlowMode('recovery')
+      }
       setSession(nextSession)
       setUser(nextSession?.user ?? null)
       if (nextSession?.user) {
@@ -99,18 +132,46 @@ export function AuthProvider({ children }) {
     return data
   }
 
-  const signUp = async (email, password, fullName) => {
+  const resetPasswordForEmail = async (email) => {
     if (!supabase) throw new Error('Supabase is not configured.')
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-      },
+    const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/set-password?type=recovery`,
     })
     if (error) throw error
     return data
   }
+
+  const completePasswordSetup = async (newPassword, fullName = '') => {
+    if (!supabase) throw new Error('Supabase is not configured.')
+    const trimmedName = fullName.trim()
+    const updatePayload = {
+      password: newPassword,
+      data: {
+        needs_password_setup: false,
+        ...(trimmedName ? { full_name: trimmedName } : {}),
+      },
+    }
+    const { data, error } = await supabase.auth.updateUser(updatePayload)
+    if (error) throw error
+
+    if (trimmedName && data?.user?.id) {
+      await supabase
+        .from('profiles')
+        .update({ full_name: trimmedName })
+        .eq('id', data.user.id)
+    }
+
+    setAuthFlowMode(null)
+    if (data?.user) {
+      setUser(data.user)
+      await loadUserProfileAndSettings(data.user)
+    }
+    return data
+  }
+
+  const clearAuthUrlError = useCallback(() => {
+    setAuthUrlError(null)
+  }, [])
 
   const signOut = async () => {
     if (!supabase) return
@@ -118,6 +179,7 @@ export function AuthProvider({ children }) {
     setSession(null)
     setUser(null)
     setProfile(null)
+    setAuthFlowMode(null)
   }
 
   const refreshProfileAndSettings = async () => {
@@ -128,6 +190,9 @@ export function AuthProvider({ children }) {
 
   const isAdmin = profile?.role === 'admin'
   const isActive = profile?.is_active !== false
+  const needsPasswordSetup = Boolean(
+    user && (authFlowMode === 'invite' || authFlowMode === 'recovery' || user.user_metadata?.needs_password_setup === true)
+  )
 
   const hasPermission = useCallback(
     (permKey) => {
@@ -149,9 +214,14 @@ export function AuthProvider({ children }) {
         loading,
         isAdmin,
         isActive,
+        authFlowMode,
+        needsPasswordSetup,
+        authUrlError,
+        clearAuthUrlError,
         hasPermission,
         signIn,
-        signUp,
+        resetPasswordForEmail,
+        completePasswordSetup,
         signOut,
         refreshProfileAndSettings,
       }}
@@ -166,4 +236,3 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used within an AuthProvider')
   return ctx
 }
-

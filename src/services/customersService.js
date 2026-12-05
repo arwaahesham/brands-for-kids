@@ -129,3 +129,15 @@ export async function upsertCustomer(payload, customerId = null) {
   return data
 }
 
+export async function deleteCustomer(customerId) {
+  const { data, error } = await supabase
+    .from('customers')
+    .delete()
+    .eq('id', customerId)
+    .select('id')
+  if (error) throw error
+  if (!data || data.length === 0) {
+    throw new Error('Permission denied: you cannot delete this customer.')
+  }
+}
+

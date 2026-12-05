@@ -1,5 +1,5 @@
 export const DEFAULT_CURRENCY = import.meta.env.VITE_CURRENCY || 'EGP'
-export const DEFAULT_LOW_STOCK_THRESHOLD = Number(import.meta.env.VITE_LOW_STOCK_THRESHOLD || 3)
+export const DEFAULT_LOW_STOCK_THRESHOLD = Number(import.meta.env.VITE_LOW_STOCK_THRESHOLD || 5)
 
 export const PRODUCT_CATEGORIES = [
   'Girls Sets',
@@ -12,7 +12,6 @@ export const PRODUCT_CATEGORIES = [
   'Pants & Jeans',
   'Shoes & Footwear',
   'Accessories',
-  'Unique Pieces',
 ]
 
 export const COMMON_KIDS_SIZES = [
@@ -94,6 +93,32 @@ export const DEFAULT_MODERATOR_PERMISSIONS = {
   delete_records: false,
 }
 
+/**
+ * Resolve the effective low stock threshold from store settings (defaults to 5).
+ */
+export function getLowStockThreshold(settings) {
+  const raw = settings?.default_low_stock_threshold
+  if (raw === undefined || raw === null || raw === '') {
+    return DEFAULT_LOW_STOCK_THRESHOLD
+  }
+  const num = Number(raw)
+  return Number.isFinite(num) && num >= 0 ? num : DEFAULT_LOW_STOCK_THRESHOLD
+}
+
+/**
+ * Evaluate stock status for a size quantity using consistent rules:
+ * - Out of Stock: quantity <= 0
+ * - Low Stock: quantity > 0 && quantity <= threshold
+ * - In Stock: quantity > threshold
+ */
+export function getStockStatus(quantity, threshold = DEFAULT_LOW_STOCK_THRESHOLD) {
+  const qty = Number(quantity || 0)
+  const limit = Number(threshold ?? DEFAULT_LOW_STOCK_THRESHOLD)
+  if (qty <= 0) return 'out_of_stock'
+  if (qty <= limit) return 'low_stock'
+  return 'in_stock'
+}
+
 export function formatCurrency(amount, currency = DEFAULT_CURRENCY) {
   const num = Number(amount || 0)
   return `${num.toLocaleString('en-US', {
@@ -102,18 +127,20 @@ export function formatCurrency(amount, currency = DEFAULT_CURRENCY) {
   })} ${currency}`
 }
 
-export function formatDate(dateStr) {
+export function formatDate(dateStr, language = 'en') {
   if (!dateStr) return '—'
-  return new Date(dateStr).toLocaleDateString('en-US', {
+  const locale = language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
+  return new Date(dateStr).toLocaleDateString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   })
 }
 
-export function formatDateTime(dateStr) {
+export function formatDateTime(dateStr, language = 'en') {
   if (!dateStr) return '—'
-  return new Date(dateStr).toLocaleString('en-US', {
+  const locale = language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
+  return new Date(dateStr).toLocaleString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -125,4 +152,3 @@ export function formatDateTime(dateStr) {
 export function normalizePhone(phone) {
   return String(phone || '').replace(/\s+/g, '').trim()
 }
-

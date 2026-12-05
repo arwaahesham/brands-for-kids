@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import {
-  ArrowLeft,
-  Edit3,
-  History,
-  Layers,
-  Minus,
-  Plus,
-  Sparkles,
-  Trash2,
-} from 'lucide-react'
+import { ArrowLeft, Edit3, History, Layers, Minus, Plus, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { formatCurrency, formatDateTime } from '../lib/constants'
+import { useLanguage } from '../context/LanguageContext'
+import { formatCurrency, formatDateTime, getLowStockThreshold } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import {
   adjustStockAtomic,
@@ -32,7 +24,9 @@ export function ProductDetailPage() {
   const navigate = useNavigate()
   const { profile, settings, hasPermission, isAdmin } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
   const currency = settings?.currency || 'EGP'
+  const threshold = getLowStockThreshold(settings)
 
   const [product, setProduct] = useState(null)
   const [movements, setMovements] = useState([])
@@ -52,12 +46,12 @@ export function ProductDetailPage() {
       setProduct(prod)
       setMovements(movs)
     } catch (err) {
-      toast.error('Product not found', getErrorMessage(err))
+      toast.error(t('products.notFoundTitle'), getErrorMessage(err, t))
       navigate('/products')
     } finally {
       setLoading(false)
     }
-  }, [id, navigate, toast])
+  }, [id, navigate, toast, t])
 
   useEffect(() => {
     loadData()
@@ -66,11 +60,11 @@ export function ProductDetailPage() {
   const handleUpdate = async (form, sizes) => {
     try {
       await updateProductDetails(id, form, sizes, profile)
-      toast.success('Product updated', 'Changes saved successfully.')
+      toast.success(t('products.updatedToastTitle'), t('products.updatedToastDesc'))
       setEditMode(false)
       await loadData()
     } catch (err) {
-      toast.error('Update failed', getErrorMessage(err))
+      toast.error(t('products.updateErrorTitle'), getErrorMessage(err, t))
       throw err
     }
   }
@@ -85,10 +79,13 @@ export function ProductDetailPage() {
         movementType: delta > 0 ? 'restock' : 'manual_adjustment',
         notes: delta > 0 ? 'Quick restock from product details' : 'Quick adjustment from product details',
       })
-      toast.success('Stock updated', `${sizeRow.size_label}: ${delta > 0 ? '+' : ''}${delta}`)
+      toast.success(
+        t('products.stockUpdatedTitle'),
+        `${sizeRow.size_label}: ${delta > 0 ? '+' : ''}${delta}`
+      )
       await loadData()
     } catch (err) {
-      toast.error('Stock adjustment failed', getErrorMessage(err))
+      toast.error(t('products.stockAdjustErrorTitle'), getErrorMessage(err, t))
     } finally {
       setAdjustingSizeId(null)
     }
@@ -98,22 +95,19 @@ export function ProductDetailPage() {
     setDeleting(true)
     try {
       await deleteProduct(id)
-      toast.success('Product deleted', `${product.name} removed.`)
+      toast.success(
+        t('products.deletedToastTitle'),
+        t('products.deletedToastDesc', { name: product.name })
+      )
       navigate('/products')
     } catch (err) {
-      toast.error('Delete failed', getErrorMessage(err))
+      toast.error(t('products.deleteErrorTitle'), getErrorMessage(err, t))
       setDeleting(false)
     }
   }
 
-  if (loading) return <LoadingSpinner label="Loading product details..." />
+  if (loading) return <LoadingSpinner label={t('products.detailLoading')} />
   if (!product) return null
-
-  const profit = Number(product.selling_price) - Number(product.purchase_price)
-  const marginPct =
-    Number(product.selling_price) > 0
-      ? Math.round((profit / Number(product.selling_price)) * 100)
-      : 0
 
   return (
     <div className="space-y-6">
@@ -124,7 +118,7 @@ export function ProductDetailPage() {
             to="/products"
             className="rounded-xl border border-neutral-800 bg-[#1C1C1C] p-2 text-neutral-400 transition-colors hover:text-white"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -134,7 +128,7 @@ export function ProductDetailPage() {
               </span>
             </div>
             <p className="mt-0.5 text-sm text-neutral-400">
-              {product.category}
+              {t(`categories.${product.category}`) || product.category}
               {product.brand ? ` • ${product.brand}` : ''}
               {product.color ? ` • ${product.color}` : ''}
             </p>
@@ -149,7 +143,7 @@ export function ProductDetailPage() {
               className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-[#1C1C1C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:border-[#FFD600] hover:text-[#FFD600]"
             >
               <Edit3 className="h-4 w-4" />
-              {editMode ? 'Cancel Edit' : 'Edit Product'}
+              {editMode ? t('products.cancelEdit') : t('products.editProduct')}
             </button>
           )}
           {(isAdmin || hasPermission('delete_records')) && (
@@ -159,7 +153,7 @@ export function ProductDetailPage() {
               className="inline-flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-400 transition-colors hover:bg-red-500/20"
             >
               <Trash2 className="h-4 w-4" />
-              Delete
+              {t('common.delete')}
             </button>
           )}
         </div>
@@ -169,15 +163,16 @@ export function ProductDetailPage() {
         <ProductForm
           key={product.id}
           initialData={product}
+          defaultLowStockThreshold={threshold}
           currency={currency}
           onSubmit={handleUpdate}
           onCancel={() => setEditMode(false)}
-          submitLabel="Save Changes"
+          submitLabel={t('common.saveChanges')}
         />
       ) : (
         <>
           <div className="grid gap-6 lg:grid-cols-3">
-            {/* Image + Type */}
+            {/* Image + Status */}
             <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
               <div className="aspect-square w-full overflow-hidden rounded-xl border border-neutral-800 bg-[#111111]">
                 <ProductImage
@@ -188,17 +183,8 @@ export function ProductDetailPage() {
               </div>
               <div className="mt-4 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">
-                  {product.product_type === 'multi_size' ? (
-                    <>
-                      <Layers className="h-4 w-4 text-[#FFD600]" />
-                      Multiple Sizes
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4 text-[#FFD600]" />
-                      Unique Individual Item
-                    </>
-                  )}
+                  <Layers className="h-4 w-4 text-[#FFD600]" />
+                  {t('products.multiSizeLabel')} ({product.product_sizes.length})
                 </span>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -207,39 +193,32 @@ export function ProductDetailPage() {
                       : 'bg-neutral-800 text-neutral-400'
                   }`}
                 >
-                  {product.is_active ? 'Active' : 'Inactive'}
+                  {product.is_active ? t('common.active') : t('common.inactive')}
                 </span>
               </div>
             </div>
 
             {/* Pricing & Sizes */}
             <div className="space-y-6 lg:col-span-2">
-              <div className="grid gap-4 sm:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-                  <p className="text-xs text-neutral-400">Selling Price</p>
+                  <p className="text-xs text-neutral-400">{t('products.sellingPrice')}</p>
                   <p className="mt-1 text-xl font-bold text-[#FFD600] tabular-nums">
-                    {formatCurrency(product.selling_price, currency)}
+                    {formatCurrency(product.selling_price, currency, language)}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-                  <p className="text-xs text-neutral-400">Purchase Cost</p>
+                  <p className="text-xs text-neutral-400">{t('products.purchaseCost')}</p>
                   <p className="mt-1 text-xl font-bold text-white tabular-nums">
-                    {formatCurrency(product.purchase_price, currency)}
+                    {formatCurrency(product.purchase_price, currency, language)}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-                  <p className="text-xs text-neutral-400">Profit / Piece</p>
-                  <p className="mt-1 text-xl font-bold text-emerald-400 tabular-nums">
-                    {formatCurrency(profit, currency)}
-                  </p>
-                  <p className="text-[11px] text-neutral-500">{marginPct}% margin</p>
-                </div>
-                <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-                  <p className="text-xs text-neutral-400">Available / Sold</p>
+                  <p className="text-xs text-neutral-400">{t('products.availableSold')}</p>
                   <p className="mt-1 text-xl font-bold text-white tabular-nums">
                     {product.total_available}{' '}
                     <span className="text-sm font-normal text-neutral-400">
-                      / {product.total_sold} sold
+                      / {product.total_sold} {t('common.sold')}
                     </span>
                   </p>
                 </div>
@@ -248,7 +227,7 @@ export function ProductDetailPage() {
               {product.description && (
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                    Description
+                    {t('products.description')}
                   </h3>
                   <p className="mt-2 whitespace-pre-line text-sm text-neutral-200 leading-relaxed">
                     {product.description}
@@ -259,19 +238,17 @@ export function ProductDetailPage() {
               {/* Stock Breakdown */}
               <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C]">
                 <div className="border-b border-neutral-800 px-5 py-3.5">
-                  <h3 className="text-sm font-semibold text-white">
-                    {product.product_type === 'multi_size' ? 'Size Inventory' : 'Item Stock'}
-                  </h3>
+                  <h3 className="text-sm font-semibold text-white">{t('products.sizeInventory')}</h3>
                 </div>
-                <table className="w-full text-left text-sm">
+                <table className="w-full text-start text-sm">
                   <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                     <tr>
-                      <th className="px-5 py-3">Size</th>
-                      <th className="px-5 py-3">Available</th>
-                      <th className="px-5 py-3">Sold</th>
-                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">{t('products.colSize')}</th>
+                      <th className="px-5 py-3">{t('products.colAvailable')}</th>
+                      <th className="px-5 py-3">{t('products.colSold')}</th>
+                      <th className="px-5 py-3">{t('products.colStatus')}</th>
                       {hasPermission('manage_inventory') && (
-                        <th className="px-5 py-3 text-right">Quick Adjust</th>
+                        <th className="px-5 py-3 text-end">{t('products.colQuickAdjust')}</th>
                       )}
                     </tr>
                   </thead>
@@ -286,20 +263,17 @@ export function ProductDetailPage() {
                           {sz.sold_quantity}
                         </td>
                         <td className="px-5 py-3">
-                          <StockLevelBadge
-                            quantity={sz.quantity}
-                            threshold={product.low_stock_threshold}
-                          />
+                          <StockLevelBadge quantity={sz.quantity} threshold={threshold} />
                         </td>
                         {hasPermission('manage_inventory') && (
-                          <td className="px-5 py-3 text-right">
+                          <td className="px-5 py-3 text-end">
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
                                 disabled={adjustingSizeId === sz.id || sz.quantity <= 0}
                                 onClick={() => handleQuickAdjust(sz, -1)}
                                 className="rounded-lg border border-neutral-700 bg-[#111111] p-1.5 text-neutral-300 hover:border-orange-500 hover:text-orange-400 disabled:opacity-40"
-                                title="Decrease by 1"
+                                title={t('products.decreaseOne')}
                               >
                                 <Minus className="h-3.5 w-3.5" />
                               </button>
@@ -308,7 +282,7 @@ export function ProductDetailPage() {
                                 disabled={adjustingSizeId === sz.id}
                                 onClick={() => handleQuickAdjust(sz, 1)}
                                 className="rounded-lg border border-neutral-700 bg-[#111111] p-1.5 text-neutral-300 hover:border-[#FFD600] hover:text-[#FFD600] disabled:opacity-40"
-                                title="Increase by 1"
+                                title={t('products.increaseOne')}
                               >
                                 <Plus className="h-3.5 w-3.5" />
                               </button>
@@ -327,30 +301,30 @@ export function ProductDetailPage() {
           <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C]">
             <div className="flex items-center gap-2 border-b border-neutral-800 px-5 py-4">
               <History className="h-4 w-4 text-[#FFD600]" />
-              <h3 className="text-sm font-semibold text-white">Recent Inventory Movements</h3>
+              <h3 className="text-sm font-semibold text-white">{t('products.recentMovements')}</h3>
             </div>
             {movements.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-neutral-400">
-                No inventory movements recorded for this product yet.
+                {t('products.noMovements')}
               </p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full text-start text-sm">
                   <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                     <tr>
-                      <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Size</th>
-                      <th className="px-4 py-3">Type</th>
-                      <th className="px-4 py-3">Change</th>
-                      <th className="px-4 py-3">User</th>
-                      <th className="px-4 py-3">Notes</th>
+                      <th className="px-4 py-3">{t('products.colDate')}</th>
+                      <th className="px-4 py-3">{t('products.colSize')}</th>
+                      <th className="px-4 py-3">{t('products.colType')}</th>
+                      <th className="px-4 py-3">{t('products.colChange')}</th>
+                      <th className="px-4 py-3">{t('products.colUser')}</th>
+                      <th className="px-4 py-3">{t('products.colNotes')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-800/80">
                     {movements.map((m) => (
                       <tr key={m.id}>
                         <td className="px-4 py-3 text-xs text-neutral-400">
-                          {formatDateTime(m.created_at)}
+                          {formatDateTime(m.created_at, language)}
                         </td>
                         <td className="px-4 py-3 font-medium text-white">{m.size_label}</td>
                         <td className="px-4 py-3">
@@ -361,7 +335,7 @@ export function ProductDetailPage() {
                           <span className="mx-1.5 text-neutral-600">→</span>
                           <span className="font-semibold text-white">{m.new_quantity}</span>
                           <span
-                            className={`ml-2 text-xs font-semibold ${
+                            className={`ms-2 text-xs font-semibold ${
                               m.quantity_delta >= 0 ? 'text-emerald-400' : 'text-red-400'
                             }`}
                           >
@@ -386,11 +360,10 @@ export function ProductDetailPage() {
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
         loading={deleting}
-        title="Delete Product"
-        message={`Are you sure you want to permanently delete "${product.name}"?`}
-        confirmLabel="Delete Product"
+        title={t('products.deleteTitle')}
+        message={t('products.deleteDetailMessage', { name: product.name })}
+        confirmLabel={t('products.deleteConfirm')}
       />
     </div>
   )
 }
-

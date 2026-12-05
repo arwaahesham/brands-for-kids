@@ -13,7 +13,13 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { formatCurrency, formatDateTime } from '../lib/constants'
+import { useLanguage } from '../context/LanguageContext'
+import {
+  formatCurrency,
+  formatDateTime,
+  getLowStockThreshold,
+  getStockStatus,
+} from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { fetchProductsWithSizes } from '../services/productsService'
 import { fetchOrders } from '../services/ordersService'
@@ -24,7 +30,9 @@ import { OrderStatusBadge, StockLevelBadge } from '../components/ui/StatusBadge'
 export function DashboardPage() {
   const { settings, hasPermission } = useAuth()
   const toast = useToast()
+  const { t, language } = useLanguage()
   const currency = settings?.currency || 'EGP'
+  const threshold = getLowStockThreshold(settings)
 
   const [products, setProducts] = useState([])
   const [orders, setOrders] = useState([])
@@ -33,15 +41,18 @@ export function DashboardPage() {
   const loadDashboard = useCallback(async () => {
     setLoading(true)
     try {
-      const [prods, ords] = await Promise.all([fetchProductsWithSizes(), fetchOrders()])
+      const [prods, ords] = await Promise.all([
+        fetchProductsWithSizes(threshold),
+        fetchOrders(),
+      ])
       setProducts(prods)
       setOrders(ords)
     } catch (err) {
-      toast.error('Failed to load dashboard', getErrorMessage(err))
+      toast.error(t('dashboard.loadError'), getErrorMessage(err, t))
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [toast, threshold, t])
 
   useEffect(() => {
     loadDashboard()
@@ -51,8 +62,8 @@ export function DashboardPage() {
     const totalProducts = products.length
     const totalAvailablePieces = products.reduce((s, p) => s + p.total_available, 0)
     const totalSoldPieces = products.reduce((s, p) => s + p.total_sold, 0)
-    const lowStockProducts = products.filter(
-      (p) => p.has_low_stock || p.is_out_of_stock
+    const lowStockProducts = products.filter((p) =>
+      (p.product_sizes || []).some((sz) => getStockStatus(sz.quantity, threshold) !== 'in_stock')
     ).length
 
     const totalOrders = orders.length
@@ -68,13 +79,13 @@ export function DashboardPage() {
       pendingOrders,
       lowStockProducts,
     }
-  }, [products, orders])
+  }, [products, orders, threshold])
 
   const lowStockAlerts = useMemo(() => {
     const alerts = []
     for (const p of products) {
       for (const sz of p.product_sizes || []) {
-        if (sz.quantity <= (p.low_stock_threshold ?? 3)) {
+        if (getStockStatus(sz.quantity, threshold) !== 'in_stock') {
           alerts.push({
             id: sz.id,
             product_id: p.id,
@@ -82,13 +93,13 @@ export function DashboardPage() {
             sku: p.sku,
             size_label: sz.size_label,
             quantity: sz.quantity,
-            threshold: p.low_stock_threshold ?? 3,
+            threshold,
           })
         }
       }
     }
     return alerts.sort((a, b) => a.quantity - b.quantity).slice(0, 8)
-  }, [products])
+  }, [products, threshold])
 
   const bestSellingProducts = useMemo(() => {
     return [...products]
@@ -99,17 +110,17 @@ export function DashboardPage() {
 
   const recentOrders = useMemo(() => orders.slice(0, 7), [orders])
 
-  // Last 14 days sales overview chart
   const salesChartData = useMemo(() => {
     const days = []
     const now = new Date()
     const bucketMap = new Map()
+    const locale = language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US'
 
     for (let i = 13; i >= 0; i--) {
       const d = new Date(now)
       d.setDate(now.getDate() - i)
       const key = d.toISOString().slice(0, 10)
-      const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+      const label = d.toLocaleDateString(locale, { month: 'short', day: 'numeric' })
       const entry = { key, label, fullLabel: key, revenue: 0, orders: 0 }
       days.push(entry)
       bucketMap.set(key, entry)
@@ -126,13 +137,13 @@ export function DashboardPage() {
     }
 
     return days
-  }, [orders])
+  }, [orders, language])
 
-  if (loading) return <LoadingSpinner label="Loading live store overview..." />
+  if (loading) return <LoadingSpinner label={t('dashboard.loading')} />
 
   const summaryCards = [
     {
-      label: 'Total Products',
+      label: t('dashboard.totalProducts'),
       value: stats.totalProducts,
       icon: Package,
       accent: 'text-[#FFD600]',
@@ -140,7 +151,7 @@ export function DashboardPage() {
       to: '/products',
     },
     {
-      label: 'Available Pieces',
+      label: t('dashboard.availablePieces'),
       value: stats.totalAvailablePieces,
       icon: Boxes,
       accent: 'text-white',
@@ -148,7 +159,7 @@ export function DashboardPage() {
       to: '/inventory',
     },
     {
-      label: 'Total Sold Pieces',
+      label: t('dashboard.totalSoldPieces'),
       value: stats.totalSoldPieces,
       icon: CheckCircle2,
       accent: 'text-emerald-400',
@@ -156,7 +167,7 @@ export function DashboardPage() {
       to: '/reports',
     },
     {
-      label: 'Total Orders',
+      label: t('dashboard.totalOrders'),
       value: stats.totalOrders,
       icon: ShoppingBag,
       accent: 'text-[#FFD600]',
@@ -164,7 +175,7 @@ export function DashboardPage() {
       to: '/orders',
     },
     {
-      label: 'Pending Orders',
+      label: t('dashboard.pendingOrders'),
       value: stats.pendingOrders,
       icon: Clock,
       accent: 'text-orange-400',
@@ -172,7 +183,7 @@ export function DashboardPage() {
       to: '/orders',
     },
     {
-      label: 'Low Stock Products',
+      label: t('dashboard.lowStockProducts'),
       value: stats.lowStockProducts,
       icon: AlertTriangle,
       accent: stats.lowStockProducts > 0 ? 'text-red-400' : 'text-emerald-400',
@@ -186,11 +197,11 @@ export function DashboardPage() {
       {/* Header + Quick Actions */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Store Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">{t('dashboard.title')}</h1>
           <p className="mt-1 text-sm text-neutral-400">
-            Real-time inventory, orders, and sales metrics for{' '}
+            {t('dashboard.subtitlePrefix')}{' '}
             <span className="text-[#FFD600] font-medium">
-              {settings?.brand_name || 'Brands for Kids'}
+              {settings?.brand_name || t('brand.name')}
             </span>
             .
           </p>
@@ -202,7 +213,7 @@ export function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-[#1C1C1C] px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-[#FFD600] hover:text-[#FFD600]"
             >
               <Plus className="h-4 w-4" />
-              Add New Product
+              {t('products.addNew')}
             </Link>
           )}
           <Link
@@ -210,7 +221,7 @@ export function DashboardPage() {
             className="inline-flex items-center gap-2 rounded-xl border border-neutral-700 bg-[#1C1C1C] px-4 py-2 text-xs font-semibold text-white transition-colors hover:border-neutral-500"
           >
             <Boxes className="h-4 w-4" />
-            View Inventory
+            {t('dashboard.viewInventory')}
           </Link>
           {hasPermission('manage_orders') && (
             <Link
@@ -218,7 +229,7 @@ export function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-[#FFD600] px-4 py-2 text-xs font-bold text-[#111111] transition-colors hover:bg-[#e6c000]"
             >
               <Plus className="h-4 w-4" />
-              Create Order
+              {t('orders.createOrder')}
             </Link>
           )}
         </div>
@@ -238,7 +249,7 @@ export function DashboardPage() {
                 <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${card.bg}`}>
                   <Icon className={`h-4.5 w-4.5 ${card.accent}`} />
                 </div>
-                <ArrowRight className="h-4 w-4 text-neutral-600 transition-transform group-hover:translate-x-0.5 group-hover:text-[#FFD600]" />
+                <ArrowRight className="h-4 w-4 text-neutral-600 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5 group-hover:text-[#FFD600]" />
               </div>
               <p className="mt-3 text-2xl font-bold text-white tabular-nums">{card.value}</p>
               <p className="mt-0.5 text-xs font-medium text-neutral-400">{card.label}</p>
@@ -254,14 +265,14 @@ export function DashboardPage() {
             <div>
               <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
                 <TrendingUp className="h-4 w-4 text-[#FFD600]" />
-                Sales Overview (Last 14 Days)
+                {t('dashboard.salesOverviewTitle')}
               </h2>
               <p className="mt-0.5 text-xs text-neutral-400">
-                Daily revenue excluding cancelled orders
+                {t('dashboard.salesOverviewSubtitle')}
               </p>
             </div>
             <Link to="/reports" className="text-xs font-medium text-[#FFD600] hover:underline">
-              Full Reports
+              {t('dashboard.fullReports')}
             </Link>
           </div>
           <SalesBarChart data={salesChartData} currency={currency} height={220} />
@@ -269,14 +280,14 @@ export function DashboardPage() {
 
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-white">Best-Selling Products</h2>
+            <h2 className="text-sm font-semibold text-white">{t('dashboard.bestSellingTitle')}</h2>
             <Link to="/products" className="text-xs font-medium text-[#FFD600] hover:underline">
-              All Products
+              {t('dashboard.allProducts')}
             </Link>
           </div>
           {bestSellingProducts.length === 0 ? (
             <p className="py-12 text-center text-xs text-neutral-500">
-              Best-selling products will appear once orders are confirmed.
+              {t('dashboard.bestSellingEmpty')}
             </p>
           ) : (
             <div className="space-y-3">
@@ -295,12 +306,12 @@ export function DashboardPage() {
                       <p className="font-mono-code text-[11px] text-neutral-400">{p.sku}</p>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="text-end shrink-0">
                     <p className="text-sm font-bold text-emerald-400 tabular-nums">
-                      {p.total_sold} sold
+                      {p.total_sold} {t('common.sold')}
                     </p>
                     <p className="text-[11px] text-neutral-500 tabular-nums">
-                      {p.total_available} left
+                      {p.total_available} {t('common.left')}
                     </p>
                   </div>
                 </Link>
@@ -315,25 +326,25 @@ export function DashboardPage() {
         {/* Recent Orders */}
         <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-[#1C1C1C] lg:col-span-2">
           <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
-            <h2 className="text-sm font-semibold text-white">Recent Orders</h2>
+            <h2 className="text-sm font-semibold text-white">{t('dashboard.recentOrdersTitle')}</h2>
             <Link to="/orders" className="text-xs font-medium text-[#FFD600] hover:underline">
-              View All Orders
+              {t('dashboard.viewAllOrders')}
             </Link>
           </div>
           {recentOrders.length === 0 ? (
             <p className="px-5 py-12 text-center text-xs text-neutral-500">
-              No orders recorded yet.
+              {t('dashboard.recentOrdersEmpty')}
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-start text-sm">
                 <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                   <tr>
-                    <th className="px-4 py-3">Order #</th>
-                    <th className="px-4 py-3">Customer</th>
-                    <th className="px-4 py-3">Total</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">{t('dashboard.orderNumber')}</th>
+                    <th className="px-4 py-3">{t('dashboard.customer')}</th>
+                    <th className="px-4 py-3">{t('dashboard.total')}</th>
+                    <th className="px-4 py-3">{t('dashboard.status')}</th>
+                    <th className="px-4 py-3">{t('dashboard.date')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800/80">
@@ -352,13 +363,13 @@ export function DashboardPage() {
                         <p className="text-xs text-neutral-500">{order.customer_phone}</p>
                       </td>
                       <td className="px-4 py-3 font-semibold text-white tabular-nums">
-                        {formatCurrency(order.final_total, currency)}
+                        {formatCurrency(order.final_total, currency, language)}
                       </td>
                       <td className="px-4 py-3">
                         <OrderStatusBadge status={order.status} />
                       </td>
                       <td className="px-4 py-3 text-xs text-neutral-400">
-                        {formatDateTime(order.created_at)}
+                        {formatDateTime(order.created_at, language)}
                       </td>
                     </tr>
                   ))}
@@ -373,15 +384,15 @@ export function DashboardPage() {
           <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
               <AlertTriangle className="h-4 w-4 text-orange-400" />
-              Low Stock Alerts
+              {t('dashboard.lowStockAlertsTitle')}
             </h2>
             <Link to="/inventory" className="text-xs font-medium text-[#FFD600] hover:underline">
-              Restock
+              {t('common.restock')}
             </Link>
           </div>
           {lowStockAlerts.length === 0 ? (
             <p className="px-5 py-12 text-center text-xs text-emerald-400">
-              All product sizes have healthy stock levels.
+              {t('dashboard.allHealthy')}
             </p>
           ) : (
             <div className="divide-y divide-neutral-800/80">
@@ -408,4 +419,3 @@ export function DashboardPage() {
     </div>
   )
 }
-

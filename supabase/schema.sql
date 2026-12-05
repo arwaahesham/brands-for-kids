@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS public.store_settings (
   id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   brand_name text NOT NULL DEFAULT 'Brands for Kids',
   currency text NOT NULL DEFAULT 'EGP',
-  default_low_stock_threshold integer NOT NULL DEFAULT 3 CHECK (default_low_stock_threshold >= 0),
+  default_low_stock_threshold integer NOT NULL DEFAULT 5 CHECK (default_low_stock_threshold >= 0),
   default_shipping_fee numeric(12,2) NOT NULL DEFAULT 60.00 CHECK (default_shipping_fee >= 0),
   store_phone text NOT NULL DEFAULT '',
   store_address text NOT NULL DEFAULT '',
@@ -80,8 +80,8 @@ CREATE TABLE IF NOT EXISTS public.products (
   purchase_price numeric(12,2) NOT NULL DEFAULT 0 CHECK (purchase_price >= 0),
   selling_price numeric(12,2) NOT NULL DEFAULT 0 CHECK (selling_price >= 0),
   description text NOT NULL DEFAULT '',
-  product_type text NOT NULL CHECK (product_type IN ('multi_size', 'unique_item')),
-  low_stock_threshold integer NOT NULL DEFAULT 3 CHECK (low_stock_threshold >= 0),
+  product_type text NOT NULL DEFAULT 'multi_size' CHECK (product_type IN ('multi_size')),
+  low_stock_threshold integer NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),
   is_active boolean NOT NULL DEFAULT true,
   created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -99,7 +99,7 @@ CREATE TRIGGER trg_products_updated_at
   BEFORE UPDATE ON public.products
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
--- 2.4 Product Sizes (depends on public.products; stores sizes for multi_size & 'Unique' row for unique_item)
+-- 2.4 Product Sizes (depends on public.products; stores sizes for multi_size products)
 CREATE TABLE IF NOT EXISTS public.product_sizes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   product_id uuid NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
@@ -271,6 +271,16 @@ AS $$
   SELECT permissions FROM public.profiles WHERE id = auth.uid() AND is_active = true;
 $$;
 
+CREATE OR REPLACE FUNCTION public.current_user_is_active()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT is_active FROM public.profiles WHERE id = auth.uid();
+$$;
+
 CREATE OR REPLACE FUNCTION public.is_active_staff()
 RETURNS boolean
 LANGUAGE sql
@@ -318,7 +328,7 @@ BEGIN
   IF v_user_count = 0 THEN
     v_role := 'admin';
   ELSE
-    v_role := COALESCE(NULLIF(NEW.raw_user_meta_data ->> 'role', ''), 'moderator');
+    v_role := COALESCE(NULLIF(NEW.raw_app_meta_data ->> 'role', ''), 'moderator');
     IF v_role NOT IN ('admin', 'moderator') THEN
       v_role := 'moderator';
     END IF;
@@ -554,7 +564,8 @@ BEGIN
     ORDER BY oi.product_size_id ASC
   LOOP
     IF v_item.product_size_id IS NULL THEN
-      CONTINUE;
+      RAISE EXCEPTION 'Cannot restore stock: order item "% (%)" is missing its inventory record reference.',
+        v_item.product_name, v_item.size_label;
     END IF;
 
     SELECT * INTO v_size
@@ -563,7 +574,8 @@ BEGIN
     FOR UPDATE;
 
     IF NOT FOUND THEN
-      CONTINUE;
+      RAISE EXCEPTION 'Cannot restore stock: inventory record for "% (%)" was not found.',
+        v_item.product_name, v_item.size_label;
     END IF;
 
     SELECT * INTO v_product FROM public.products WHERE id = v_size.product_id;
@@ -635,6 +647,7 @@ DECLARE
   v_user_name text;
   v_mod_id uuid;
   v_mod_name text;
+  v_agg record;
   v_item jsonb;
   v_size_id uuid;
   v_qty integer;
@@ -661,6 +674,31 @@ BEGIN
   IF v_clean_phone = '' THEN
     RAISE EXCEPTION 'Customer phone number is required.';
   END IF;
+
+  -- Validate aggregated quantities per product_size_id upfront
+  FOR v_agg IN
+    SELECT
+      NULLIF(elem ->> 'product_size_id', '')::uuid AS product_size_id,
+      SUM((elem ->> 'quantity')::integer)::integer AS total_qty
+    FROM jsonb_array_elements(p_items) AS elem
+    GROUP BY NULLIF(elem ->> 'product_size_id', '')::uuid
+  LOOP
+    IF v_agg.product_size_id IS NULL THEN
+      RAISE EXCEPTION 'Selected product size is missing its inventory reference.';
+    END IF;
+    IF v_agg.total_qty IS NULL OR v_agg.total_qty <= 0 THEN
+      RAISE EXCEPTION 'Item quantity must be greater than zero.';
+    END IF;
+    SELECT * INTO v_size FROM public.product_sizes WHERE id = v_agg.product_size_id FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected product size inventory record does not exist.';
+    END IF;
+    SELECT * INTO v_product FROM public.products WHERE id = v_size.product_id;
+    IF p_status <> 'cancelled' AND v_size.quantity < v_agg.total_qty THEN
+      RAISE EXCEPTION 'Insufficient stock for % (%). Available: %, Requested: %.',
+        v_product.name, v_size.size_label, v_size.quantity, v_agg.total_qty;
+    END IF;
+  END LOOP;
 
   SELECT full_name INTO v_user_name FROM public.profiles WHERE id = auth.uid();
   v_user_name := COALESCE(v_user_name, 'Staff');
@@ -948,6 +986,7 @@ DECLARE
   v_mod_name text;
   v_clean_phone text;
   v_customer_id uuid;
+  v_agg record;
   v_item jsonb;
   v_size_id uuid;
   v_qty integer;
@@ -1003,6 +1042,31 @@ BEGIN
     );
   END IF;
 
+  -- Validate aggregated quantities across new items
+  FOR v_agg IN
+    SELECT
+      NULLIF(elem ->> 'product_size_id', '')::uuid AS product_size_id,
+      SUM((elem ->> 'quantity')::integer)::integer AS total_qty
+    FROM jsonb_array_elements(p_items) AS elem
+    GROUP BY NULLIF(elem ->> 'product_size_id', '')::uuid
+  LOOP
+    IF v_agg.product_size_id IS NULL THEN
+      RAISE EXCEPTION 'Selected product size is missing its inventory reference.';
+    END IF;
+    IF v_agg.total_qty IS NULL OR v_agg.total_qty <= 0 THEN
+      RAISE EXCEPTION 'Item quantity must be greater than zero.';
+    END IF;
+    SELECT * INTO v_size FROM public.product_sizes WHERE id = v_agg.product_size_id FOR UPDATE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Selected product size inventory record does not exist.';
+    END IF;
+    SELECT * INTO v_product FROM public.products WHERE id = v_size.product_id;
+    IF v_order.status <> 'cancelled' AND v_size.quantity < v_agg.total_qty THEN
+      RAISE EXCEPTION 'Insufficient stock for % (%). Available: %, Requested: %.',
+        v_product.name, v_size.size_label, v_size.quantity, v_agg.total_qty;
+    END IF;
+  END LOOP;
+
   DELETE FROM public.order_items WHERE order_id = v_order.id;
 
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
@@ -1027,6 +1091,10 @@ BEGIN
     END IF;
 
     v_price := COALESCE((v_item ->> 'unit_price')::numeric(12,2), v_product.selling_price);
+
+  IF v_price < 0 THEN
+      RAISE EXCEPTION 'Unit price cannot be negative.';
+    END IF;
 
     INSERT INTO public.order_items (
       order_id,
@@ -1103,6 +1171,56 @@ BEGIN
 END;
 $$;
 
+-- 4G. Delete Order Atomically (restores deducted stock & preserves inventory movement history)
+CREATE OR REPLACE FUNCTION public.delete_order_atomic(p_order_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.orders;
+  v_user_name text;
+BEGIN
+  IF NOT (public.current_user_role() = 'admin' OR public.has_permission('delete_records')) THEN
+    RAISE EXCEPTION 'Permission denied: you cannot delete orders.';
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Order not found.';
+  END IF;
+
+  SELECT full_name INTO v_user_name FROM public.profiles WHERE id = auth.uid();
+  v_user_name := COALESCE(v_user_name, 'Admin');
+
+  IF v_order.stock_deducted = true THEN
+    PERFORM public._restore_order_stock(
+      v_order.id,
+      auth.uid(),
+      v_user_name,
+      'order_restoration',
+      'Order ' || v_order.order_number || ' deleted (stock restored)'
+    );
+  END IF;
+
+  UPDATE public.inventory_movements
+  SET notes = CASE
+    WHEN trim(COALESCE(notes, '')) = '' THEN 'Order ' || v_order.order_number
+    ELSE notes
+  END
+  WHERE reference_order_id = v_order.id;
+
+  DELETE FROM public.orders WHERE id = v_order.id;
+
+  RETURN jsonb_build_object(
+    'deleted', true,
+    'order_number', v_order.order_number,
+    'stock_restored', v_order.stock_deducted
+  );
+END;
+$$;
+
 -- ============================================================================
 -- 5. ROW LEVEL SECURITY (RLS) POLICIES
 -- ============================================================================
@@ -1131,6 +1249,7 @@ CREATE POLICY "Users can update own basic profile"
     auth.uid() = id
     AND role = public.current_user_role()
     AND permissions = public.current_user_permissions()
+    AND is_active = public.current_user_is_active()
   );
 
 DROP POLICY IF EXISTS "Admins can manage all profiles" ON public.profiles;
@@ -1237,7 +1356,7 @@ CREATE POLICY "Staff with manage_orders can update orders"
 DROP POLICY IF EXISTS "Admins can delete orders" ON public.orders;
 CREATE POLICY "Admins can delete orders"
   ON public.orders FOR DELETE
-  USING (public.current_user_role() = 'admin');
+  USING (public.current_user_role() = 'admin' OR public.has_permission('delete_records'));
 
 -- Order Items
 DROP POLICY IF EXISTS "Active staff can view order items" ON public.order_items;

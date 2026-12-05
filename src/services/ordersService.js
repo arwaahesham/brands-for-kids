@@ -74,6 +74,14 @@ export async function fetchStaffProfiles() {
   return data || []
 }
 
+async function saveCustomFields(orderId, customFields) {
+  const list = Array.isArray(customFields) ? customFields : []
+  const { error } = await supabase.from('orders').update({ custom_fields: list }).eq('id', orderId)
+  // Only surface the error when there is data that would be lost
+  // (e.g. the 20261206 SQL migration has not been applied yet).
+  if (error && list.length > 0) throw error
+}
+
 export async function createOrderAtomic(payload) {
   const { data, error } = await supabase.rpc('create_order_atomic', {
     p_customer_name: payload.customer_name,
@@ -94,7 +102,10 @@ export async function createOrderAtomic(payload) {
   })
 
   if (error) throw error
-  return data // returns new order UUID
+  if (Array.isArray(payload.custom_fields) && payload.custom_fields.length > 0) {
+    await saveCustomFields(data, payload.custom_fields)
+  }
+  return data
 }
 
 export async function updateOrderStatusAtomic(orderId, newStatus, note = '') {
@@ -126,6 +137,36 @@ export async function updateOrderAtomic(orderId, payload) {
     })),
   })
   if (error) throw error
+  if (Array.isArray(payload.custom_fields)) {
+    await saveCustomFields(orderId, payload.custom_fields)
+  }
   return data
 }
 
+export async function deleteOrderAtomic(orderId, { stockDeducted = false } = {}) {
+  const { data, error } = await supabase.rpc('delete_order_atomic', {
+    p_order_id: orderId,
+  })
+  if (!error) return data
+
+  const missingRpc =
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    String(error.message || '').includes('delete_order_atomic')
+
+  if (missingRpc && !stockDeducted) {
+    const { data: deletedRows, error: delErr } = await supabase
+      .from('orders')
+      .delete()
+      .eq('id', orderId)
+      .select('id')
+
+    if (delErr) throw delErr
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error('Permission denied: you cannot delete this order.')
+    }
+    return { deleted: true, stock_restored: false }
+  }
+
+  throw error
+}
