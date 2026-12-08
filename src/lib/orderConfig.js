@@ -23,7 +23,6 @@ export const PRINT_OPTIONS = [
   'customer_whatsapp',
   'customer_city',
   'items_table',
-  'sku',
   'size',
   'unit_price',
   'price_breakdown', // subtotal + shipping + discount lines
@@ -55,7 +54,6 @@ export const DEFAULT_ORDER_CONFIG = {
       customer_whatsapp: true,
       customer_city: true,
       items_table: true,
-      sku: true,
       size: true,
       unit_price: true,
       price_breakdown: true,
@@ -74,7 +72,6 @@ export const DEFAULT_ORDER_CONFIG = {
       customer_whatsapp: true,
       customer_city: true,
       items_table: true,
-      sku: false,
       size: true,
       unit_price: false,
       price_breakdown: false,

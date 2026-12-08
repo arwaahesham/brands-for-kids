@@ -92,7 +92,6 @@ export function OrderPrintSheet({ order, type, settings, currency }) {
           <thead>
             <tr className="border-b border-neutral-500 text-xs uppercase">
               <th className="py-1.5 text-start">{t('orders.colProduct')}</th>
-              {opt.sku && <th className="py-1.5 text-start">{t('orders.colSku')}</th>}
               {opt.size && <th className="py-1.5 text-start">{t('orders.colSize')}</th>}
               <th className="py-1.5 text-end">{t('orders.colQty')}</th>
               {opt.unit_price && <th className="py-1.5 text-end">{t('orders.colUnitPrice')}</th>}
@@ -103,7 +102,6 @@ export function OrderPrintSheet({ order, type, settings, currency }) {
             {items.map((item) => (
               <tr key={item.id} className="border-b border-neutral-300">
                 <td className="py-1.5">{item.product_name}</td>
-                {opt.sku && <td className="py-1.5 font-mono-code text-xs">{item.sku}</td>}
                 {opt.size && <td className="py-1.5">{item.size_label}</td>}
                 <td className="py-1.5 text-end tabular-nums">{item.quantity}</td>
                 {opt.unit_price && (

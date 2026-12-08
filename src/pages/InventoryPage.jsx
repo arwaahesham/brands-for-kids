@@ -121,7 +121,6 @@ export function InventoryPage() {
       if (q) {
         const match =
           r.product_name.toLowerCase().includes(q) ||
-          r.sku.toLowerCase().includes(q) ||
           r.size_label.toLowerCase().includes(q)
         if (!match) return false
       }
@@ -140,7 +139,6 @@ export function InventoryPage() {
     return movements.filter(
       (m) =>
         m.product_name.toLowerCase().includes(q) ||
-        m.sku.toLowerCase().includes(q) ||
         m.size_label.toLowerCase().includes(q) ||
         (m.user_name || '').toLowerCase().includes(q)
     )
@@ -338,7 +336,6 @@ export function InventoryPage() {
                 <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                   <tr>
                     <th className="px-4 py-3.5">{t('inventory.colProduct')}</th>
-                    <th className="px-4 py-3.5">{t('inventory.colSku')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colSize')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colAvailable')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colSold')}</th>
@@ -372,11 +369,6 @@ export function InventoryPage() {
                             </p>
                           </div>
                         </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="font-mono-code rounded bg-[#111111] px-2 py-0.5 text-xs text-[#FFD600] border border-neutral-800">
-                          {row.sku}
-                        </span>
                       </td>
                       <td className="px-4 py-3 font-medium text-white">{row.size_label}</td>
                       <td className="px-4 py-3 font-bold text-white tabular-nums">{row.quantity}</td>
@@ -423,7 +415,6 @@ export function InventoryPage() {
                   <tr>
                     <th className="px-4 py-3.5">{t('inventory.colDate')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colProduct')}</th>
-                    <th className="px-4 py-3.5">{t('inventory.colSku')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colSize')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colMovement')}</th>
                     <th className="px-4 py-3.5">{t('inventory.colQtyChange')}</th>
@@ -438,11 +429,6 @@ export function InventoryPage() {
                         {formatDateTime(m.created_at, language)}
                       </td>
                       <td className="px-4 py-3 font-medium text-white">{m.product_name}</td>
-                      <td className="px-4 py-3">
-                        <span className="font-mono-code rounded bg-[#111111] px-2 py-0.5 text-xs text-[#FFD600] border border-neutral-800">
-                          {m.sku}
-                        </span>
-                      </td>
                       <td className="px-4 py-3 text-neutral-200">{m.size_label}</td>
                       <td className="px-4 py-3">
                         <MovementTypeBadge type={m.movement_type} />
@@ -488,7 +474,7 @@ export function InventoryPage() {
           adjustMode === 'add' ? t('inventory.modalRestockTitle') : t('inventory.modalAdjustTitle')
         }
         subtitle={
-          modalRow ? `${modalRow.product_name} (${modalRow.sku}) — ${modalRow.size_label}` : ''
+          modalRow ? `${modalRow.product_name} — ${modalRow.size_label}` : ''
         }
       >
         {modalRow && (

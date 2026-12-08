@@ -72,7 +72,7 @@ CREATE TRIGGER trg_store_settings_updated_at
 CREATE TABLE IF NOT EXISTS public.products (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
-  sku text NOT NULL UNIQUE,
+  sku text NOT NULL DEFAULT '',
   image_url text DEFAULT '',
   category text NOT NULL DEFAULT 'General',
   brand text NOT NULL DEFAULT '',
@@ -733,7 +733,7 @@ BEGIN
   END IF;
 
   v_order_number := 'BFK-' || to_char(now(), 'YYMMDD') || '-' || lpad(nextval('public.order_number_seq')::text, 4, '0');
-  v_should_deduct := p_status IN ('confirmed', 'preparing', 'shipped', 'delivered');
+  v_should_deduct := p_status <> 'cancelled';
 
   -- Insert order shell first (totals computed right after items)
   INSERT INTO public.orders (
@@ -835,7 +835,7 @@ BEGIN
       final_total = v_final_total
   WHERE id = v_order_id;
 
-  -- Deduct stock atomically if status is confirmed or later
+  -- Deduct stock atomically for all active order statuses
   IF v_should_deduct THEN
     PERFORM public._deduct_order_stock(
       v_order_id,
@@ -904,7 +904,7 @@ BEGIN
   SELECT full_name INTO v_user_name FROM public.profiles WHERE id = auth.uid();
   v_user_name := COALESCE(v_user_name, 'Staff');
 
-  v_needs_deduct := p_new_status IN ('confirmed', 'preparing', 'shipped', 'delivered');
+  v_needs_deduct := p_new_status <> 'cancelled';
 
   IF v_needs_deduct AND v_order.stock_deducted = false THEN
     PERFORM public._deduct_order_stock(
@@ -920,7 +920,7 @@ BEGIN
     WHERE id = v_order.id
     RETURNING * INTO v_order;
 
-  ELSIF (p_new_status = 'cancelled' OR p_new_status = 'new') AND v_order.stock_deducted = true THEN
+  ELSIF p_new_status = 'cancelled' AND v_order.stock_deducted = true THEN
     PERFORM public._restore_order_stock(
       v_order.id,
       auth.uid(),

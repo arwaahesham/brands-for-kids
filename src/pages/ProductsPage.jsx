@@ -70,9 +70,9 @@ export function ProductsPage() {
     const list = products.filter((p) => {
       if (q) {
         const matchName = p.name.toLowerCase().includes(q)
-        const matchSku = p.sku.toLowerCase().includes(q)
         const matchBrand = (p.brand || '').toLowerCase().includes(q)
-        if (!matchName && !matchSku && !matchBrand) return false
+        const matchColor = (p.color || '').toLowerCase().includes(q)
+        if (!matchName && !matchBrand && !matchColor) return false
       }
       if (categoryFilter !== 'all' && p.category !== categoryFilter) return false
       if (colorFilter !== 'all' && (p.color || '').toLowerCase() !== colorFilter.toLowerCase()) {
@@ -247,7 +247,6 @@ export function ProductsPage() {
               <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                 <tr>
                   <th className="px-4 py-3.5">{t('products.colProduct')}</th>
-                  <th className="px-4 py-3.5">{t('products.colSku')}</th>
                   <th className="px-4 py-3.5">{t('products.colSizes')}</th>
                   <th className="px-4 py-3.5">{t('products.colPrice')}</th>
                   <th className="px-4 py-3.5">{t('products.colStock')}</th>
@@ -287,12 +286,6 @@ export function ProductsPage() {
                       </td>
 
                       <td className="px-4 py-3.5">
-                        <span className="font-mono-code rounded-lg bg-[#111111] px-2.5 py-1 text-xs font-medium text-[#FFD600] border border-neutral-800">
-                          {product.sku}
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5">
                         <div className="space-y-1.5">
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-neutral-300">
                             <Layers className="h-3.5 w-3.5 text-[#FFD600]" />
@@ -323,10 +316,6 @@ export function ProductsPage() {
                       <td className="px-4 py-3.5 tabular-nums">
                         <p className="font-semibold text-white">
                           {formatCurrency(product.selling_price, currency, language)}
-                        </p>
-                        <p className="text-xs text-neutral-500">
-                          {t('products.costPrefix')}{' '}
-                          {formatCurrency(product.purchase_price, currency, language)}
                         </p>
                       </td>
 
@@ -408,7 +397,6 @@ export function ProductsPage() {
         title={t('products.deleteTitle')}
         message={t('products.deleteMessage', {
           name: deleteTarget?.name || '',
-          sku: deleteTarget?.sku || '',
         })}
         confirmLabel={t('products.deleteConfirm')}
       />

@@ -123,9 +123,6 @@ export function ProductDetailPage() {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-white">{product.name}</h1>
-              <span className="font-mono-code rounded-lg border border-neutral-800 bg-[#1C1C1C] px-2.5 py-0.5 text-xs font-semibold text-[#FFD600]">
-                {product.sku}
-              </span>
             </div>
             <p className="mt-0.5 text-sm text-neutral-400">
               {t(`categories.${product.category}`) || product.category}
@@ -200,17 +197,11 @@ export function ProductDetailPage() {
 
             {/* Pricing & Sizes */}
             <div className="space-y-6 lg:col-span-2">
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
                   <p className="text-xs text-neutral-400">{t('products.sellingPrice')}</p>
                   <p className="mt-1 text-xl font-bold text-[#FFD600] tabular-nums">
                     {formatCurrency(product.selling_price, currency, language)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">
-                  <p className="text-xs text-neutral-400">{t('products.purchaseCost')}</p>
-                  <p className="mt-1 text-xl font-bold text-white tabular-nums">
-                    {formatCurrency(product.purchase_price, currency, language)}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-4">

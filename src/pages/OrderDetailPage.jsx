@@ -316,7 +316,6 @@ export function OrderDetailPage() {
                   <thead className="border-b border-neutral-800 bg-[#141414] text-xs font-semibold uppercase tracking-wider text-neutral-400">
                     <tr>
                       <th className="px-5 py-3">{t('orders.colProduct')}</th>
-                      <th className="px-5 py-3">{t('orders.colSku')}</th>
                       <th className="px-5 py-3">{t('orders.colSize')}</th>
                       <th className="px-5 py-3 text-end">{t('orders.colQty')}</th>
                       <th className="px-5 py-3 text-end">{t('orders.colUnitPrice')}</th>
@@ -327,9 +326,6 @@ export function OrderDetailPage() {
                     {(order.order_items || []).map((item) => (
                       <tr key={item.id}>
                         <td className="px-5 py-3 font-medium text-white">{item.product_name}</td>
-                        <td className="px-5 py-3">
-                          <span className="font-mono-code text-xs text-[#FFD600]">{item.sku}</span>
-                        </td>
                         <td className="px-5 py-3 text-neutral-300">{item.size_label}</td>
                         <td className="px-5 py-3 text-end font-semibold text-white tabular-nums">
                           {item.quantity}

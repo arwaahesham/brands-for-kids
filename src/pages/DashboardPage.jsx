@@ -303,7 +303,6 @@ export function DashboardPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-white">{p.name}</p>
-                      <p className="font-mono-code text-[11px] text-neutral-400">{p.sku}</p>
                     </div>
                   </div>
                   <div className="text-end shrink-0">
@@ -404,10 +403,7 @@ export function DashboardPage() {
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-white">{item.product_name}</p>
-                    <p className="text-xs text-neutral-400">
-                      <span className="font-mono-code text-[#FFD600]">{item.sku}</span> •{' '}
-                      {item.size_label}
-                    </p>
+                    <p className="text-xs text-neutral-400">{item.size_label}</p>
                   </div>
                   <StockLevelBadge quantity={item.quantity} threshold={item.threshold} />
                 </Link>

@@ -19,7 +19,7 @@ export function AddProductPage() {
       const created = await createProductWithSizes(form, sizes, profile)
       toast.success(
         t('products.createdToastTitle'),
-        t('products.createdToastDesc', { name: created.name, sku: created.sku })
+        t('products.createdToastDesc', { name: created.name })
       )
       navigate(`/products/${created.id}`)
     } catch (err) {

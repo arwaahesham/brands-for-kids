@@ -25,7 +25,6 @@ export function ProductForm({
 
   const [form, setForm] = useState({
     name: initialData?.name || '',
-    sku: initialData?.sku || '',
     image_url: initialData?.image_url || '',
     category:
       initialData?.category && PRODUCT_CATEGORIES.includes(initialData.category)
@@ -33,7 +32,6 @@ export function ProductForm({
         : PRODUCT_CATEGORIES[0],
     brand: initialData?.brand || '',
     color: initialData?.color || '',
-    purchase_price: initialData?.purchase_price ?? '',
     selling_price: initialData?.selling_price ?? '',
     description: initialData?.description || '',
     low_stock_threshold: initialData?.low_stock_threshold ?? defaultLowStockThreshold,
@@ -48,11 +46,7 @@ export function ProductForm({
         quantity: s.quantity,
       }))
     }
-    return [
-      { size_label: '2 Years', quantity: 0 },
-      { size_label: '3 Years', quantity: 0 },
-      { size_label: '4 Years', quantity: 0 },
-    ]
+    return []
   })
 
   const [errors, setErrors] = useState({})
@@ -157,10 +151,6 @@ export function ProductForm({
   const validate = () => {
     const next = {}
     if (!form.name.trim()) next.name = t('products.form.errNameRequired')
-    if (!form.sku.trim()) next.sku = t('products.form.errSkuRequired')
-    if (form.purchase_price === '' || Number(form.purchase_price) < 0) {
-      next.purchase_price = t('products.form.errPurchasePrice')
-    }
     if (form.selling_price === '' || Number(form.selling_price) < 0) {
       next.selling_price = t('products.form.errSellingPrice')
     }
@@ -297,21 +287,6 @@ export function ProductForm({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                {t('products.form.skuLabel')} <span className="text-red-400">*</span>
-              </label>
-              <input
-                type="text"
-                dir="ltr"
-                value={form.sku}
-                onChange={(e) => updateField('sku', e.target.value.toUpperCase())}
-                placeholder={t('products.form.skuPlaceholder')}
-                className="font-mono-code w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm uppercase text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
-              />
-              {errors.sku && <p className="mt-1 text-xs text-red-400">{errors.sku}</p>}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
                 {t('products.form.categoryLabel')}
               </label>
               <select
@@ -325,6 +300,24 @@ export function ProductForm({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                {t('products.form.sellingPriceLabel', { currency })} <span className="text-red-400">*</span>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.selling_price}
+                onChange={(e) => updateField('selling_price', e.target.value)}
+                placeholder="0.00"
+                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+              />
+              {errors.selling_price && (
+                <p className="mt-1 text-xs text-red-400">{errors.selling_price}</p>
+              )}
             </div>
 
             <div>
@@ -351,42 +344,6 @@ export function ProductForm({
                 placeholder={t('products.form.colorPlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                {t('products.form.purchasePriceLabel', { currency })} <span className="text-red-400">*</span>
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.purchase_price}
-                onChange={(e) => updateField('purchase_price', e.target.value)}
-                placeholder="0.00"
-                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
-              />
-              {errors.purchase_price && (
-                <p className="mt-1 text-xs text-red-400">{errors.purchase_price}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
-                {t('products.form.sellingPriceLabel', { currency })} <span className="text-red-400">*</span>
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.selling_price}
-                onChange={(e) => updateField('selling_price', e.target.value)}
-                placeholder="0.00"
-                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
-              />
-              {errors.selling_price && (
-                <p className="mt-1 text-xs text-red-400">{errors.selling_price}</p>
-              )}
             </div>
 
             <div>
@@ -522,6 +479,11 @@ export function ProductForm({
         {errors.sizes && <p className="mb-3 text-xs font-medium text-red-400">{errors.sizes}</p>}
 
         <div className="space-y-2.5">
+          {sizes.length === 0 && (
+            <div className="rounded-xl border border-dashed border-neutral-800 bg-[#111111]/60 px-4 py-6 text-center text-xs text-neutral-400">
+              {t('products.form.noSizesSelectedHint')}
+            </div>
+          )}
           {sizes.map((row, index) => (
             <div
               key={row.id || `new-${index}`}

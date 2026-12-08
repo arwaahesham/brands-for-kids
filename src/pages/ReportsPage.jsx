@@ -101,11 +101,11 @@ export function ReportsPage() {
       for (const item of o.order_items || []) {
         totalSoldPieces += item.quantity
 
-        const pKey = item.sku || item.product_name
+        const pKey = item.product_id || item.product_name
         const prevP = productMap.get(pKey) || {
+          key: pKey,
           product_id: item.product_id,
           name: item.product_name,
-          sku: item.sku,
           units: 0,
           revenue: 0,
         }
@@ -166,10 +166,6 @@ export function ReportsPage() {
     }
 
     const availableInventory = products.reduce((s, p) => s + p.total_available, 0)
-    const inventoryCostValue = products.reduce(
-      (s, p) => s + p.total_available * Number(p.purchase_price || 0),
-      0
-    )
 
     const lowStockList = []
     for (const p of products) {
@@ -179,7 +175,6 @@ export function ReportsPage() {
             id: sz.id,
             product_id: p.id,
             name: p.name,
-            sku: p.sku,
             size_label: sz.size_label,
             quantity: sz.quantity,
             threshold,
@@ -194,7 +189,6 @@ export function ReportsPage() {
       totalOrders,
       totalSoldPieces,
       availableInventory,
-      inventoryCostValue,
       bestProducts,
       bestSizes,
       statusBreakdown,
@@ -297,10 +291,6 @@ export function ReportsPage() {
           <p className="mt-2 text-2xl font-bold text-white tabular-nums">
             {analytics.availableInventory} {t('common.pcs')}
           </p>
-          <p className="mt-1 text-[11px] text-neutral-500 tabular-nums">
-            {t('reports.stockCost')}{' '}
-            {formatCurrency(analytics.inventoryCostValue, currency, language)}
-          </p>
         </div>
       </div>
 
@@ -351,12 +341,11 @@ export function ReportsPage() {
             <div className="space-y-2.5">
               {analytics.bestProducts.map((p) => (
                 <div
-                  key={p.sku}
+                  key={p.key || p.name}
                   className="flex items-center justify-between rounded-xl border border-neutral-800 bg-[#111111] p-3"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-white">{p.name}</p>
-                    <p className="font-mono-code text-[11px] text-[#FFD600]">{p.sku}</p>
                   </div>
                   <div className="text-end shrink-0 tabular-nums">
                     <p className="text-sm font-bold text-white">
@@ -421,9 +410,7 @@ export function ReportsPage() {
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-white">{item.name}</p>
-                    <p className="text-xs text-neutral-400">
-                      {item.sku} • {item.size_label}
-                    </p>
+                    <p className="text-xs text-neutral-400">{item.size_label}</p>
                   </div>
                   <StockLevelBadge quantity={item.quantity} threshold={item.threshold} />
                 </Link>

@@ -121,12 +121,19 @@ export async function fetchProductById(productId) {
   }
 }
 
+function generateInternalSku() {
+  const stamp = Date.now().toString(36).toUpperCase()
+  const rand = Math.random().toString(36).slice(2, 6).toUpperCase()
+  return `BFK-${stamp}-${rand}`
+}
+
 export async function createProductWithSizes(payload, sizes, userProfile) {
+  const internalSku = payload.sku?.trim() ? payload.sku.trim().toUpperCase() : generateInternalSku()
   const { data: product, error: prodError } = await supabase
     .from('products')
     .insert({
       name: payload.name.trim(),
-      sku: payload.sku.trim().toUpperCase(),
+      sku: internalSku,
       image_url: payload.image_url?.trim() || '',
       category: payload.category,
       brand: payload.brand?.trim() || '',
@@ -190,12 +197,10 @@ export async function updateProductDetails(productId, payload, sizes, userProfil
     .from('products')
     .update({
       name: payload.name.trim(),
-      sku: payload.sku.trim().toUpperCase(),
       image_url: payload.image_url?.trim() || '',
       category: payload.category,
       brand: payload.brand?.trim() || '',
       color: payload.color?.trim() || '',
-      purchase_price: Number(payload.purchase_price || 0),
       selling_price: Number(payload.selling_price || 0),
       description: payload.description?.trim() || '',
       low_stock_threshold: Number(payload.low_stock_threshold ?? DEFAULT_LOW_STOCK_THRESHOLD),

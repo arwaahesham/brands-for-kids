@@ -174,7 +174,7 @@ export function OrderForm({
       ? activeProducts.filter(
           (p) =>
             p.name.toLowerCase().includes(q) ||
-            p.sku.toLowerCase().includes(q) ||
+            (p.brand || '').toLowerCase().includes(q) ||
             (p.category || '').toLowerCase().includes(q)
         )
       : activeProducts
@@ -522,8 +522,6 @@ export function OrderForm({
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-white">{product.name}</p>
                         <div className="flex items-center gap-2 text-xs text-neutral-400">
-                          <span className="font-mono-code text-[#FFD600]">{product.sku}</span>
-                          <span>•</span>
                           <span className="tabular-nums">
                             {formatCurrency(product.selling_price, currency, language)}
                           </span>
@@ -601,7 +599,6 @@ export function OrderForm({
                           {item.product_name}
                         </p>
                         <p className="text-xs text-neutral-400">
-                          <span className="font-mono-code text-[#FFD600]">{item.sku}</span> •{' '}
                           {t('orders.form.sizeLabel')}{' '}
                           <span className="text-white">{item.size_label}</span> •{' '}
                           {t('orders.form.stockLabel')}{' '}
@@ -749,7 +746,7 @@ export function OrderForm({
                 ))}
               </select>
               <p className="mt-1.5 text-[11px] text-neutral-400">
-                {status === 'new' ? t('orders.form.statusHintNew') : t('orders.form.statusHintDeduct')}
+                {t('orders.form.statusHintDeduct')}
               </p>
             </div>
           )}

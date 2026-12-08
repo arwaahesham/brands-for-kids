@@ -16,8 +16,22 @@ export function LoginPage() {
   const from = location.state?.from?.pathname || '/dashboard'
 
   const [mode, setMode] = useState('login')
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(() => {
+    try {
+      return window.localStorage.getItem('bfk_remembered_email') || ''
+    } catch {
+      return ''
+    }
+  })
   const [password, setPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('bfk_remember_me')
+      return saved === null ? true : saved === 'true'
+    } catch {
+      return true
+    }
+  })
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
@@ -55,7 +69,18 @@ export function LoginPage() {
 
     setSubmitting(true)
     try {
-      await signIn(email.trim(), password)
+      const cleanEmail = email.trim()
+      try {
+        window.localStorage.setItem('bfk_remember_me', String(rememberMe))
+        if (rememberMe) {
+          window.localStorage.setItem('bfk_remembered_email', cleanEmail)
+        } else {
+          window.localStorage.removeItem('bfk_remembered_email')
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+      await signIn(cleanEmail, password)
       toast.success(t('auth.welcomeToastTitle'), t('auth.welcomeToastDesc'))
     } catch (err) {
       const msg = getErrorMessage(err, t)
@@ -200,6 +225,16 @@ export function LoginPage() {
                   </button>
                 </div>
               </div>
+
+              <label className="flex cursor-pointer items-center gap-2.5 select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-4 w-4 rounded border-neutral-700 bg-neutral-900 accent-amber-500 focus:ring-amber-500/40"
+                />
+                <span className="text-xs font-medium text-neutral-300">{t('auth.rememberMe')}</span>
+              </label>
 
               <button
                 type="submit"
