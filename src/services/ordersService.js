@@ -83,7 +83,7 @@ async function saveCustomFields(orderId, customFields) {
 }
 
 export async function createOrderAtomic(payload) {
-  const { data, error } = await supabase.rpc('create_order_atomic', {
+  const rpcBase = {
     p_customer_name: payload.customer_name,
     p_customer_phone: payload.customer_phone,
     p_customer_whatsapp: payload.customer_whatsapp || '',
@@ -99,7 +99,21 @@ export async function createOrderAtomic(payload) {
       quantity: Number(item.quantity),
       unit_price: Number(item.unit_price),
     })),
+  }
+
+  let { data, error } = await supabase.rpc('create_order_atomic', {
+    ...rpcBase,
+    p_account_name: payload.account_name || '',
   })
+
+  if (
+    error &&
+    (error.code === 'PGRST202' || String(error.message || '').includes('p_account_name'))
+  ) {
+    const fallback = await supabase.rpc('create_order_atomic', rpcBase)
+    data = fallback.data
+    error = fallback.error
+  }
 
   if (error) throw error
   if (Array.isArray(payload.custom_fields) && payload.custom_fields.length > 0) {
@@ -119,7 +133,7 @@ export async function updateOrderStatusAtomic(orderId, newStatus, note = '') {
 }
 
 export async function updateOrderAtomic(orderId, payload) {
-  const { data, error } = await supabase.rpc('update_order_atomic', {
+  const rpcBase = {
     p_order_id: orderId,
     p_customer_name: payload.customer_name,
     p_customer_phone: payload.customer_phone,
@@ -135,7 +149,22 @@ export async function updateOrderAtomic(orderId, payload) {
       quantity: Number(item.quantity),
       unit_price: Number(item.unit_price),
     })),
+  }
+
+  let { data, error } = await supabase.rpc('update_order_atomic', {
+    ...rpcBase,
+    p_account_name: payload.account_name || '',
   })
+
+  if (
+    error &&
+    (error.code === 'PGRST202' || String(error.message || '').includes('p_account_name'))
+  ) {
+    const fallback = await supabase.rpc('update_order_atomic', rpcBase)
+    data = fallback.data
+    error = fallback.error
+  }
+
   if (error) throw error
   if (Array.isArray(payload.custom_fields)) {
     await saveCustomFields(orderId, payload.custom_fields)

@@ -271,7 +271,14 @@ export function OrderDetailPage() {
               <div className="space-y-3 text-sm">
                 <div className="flex items-start gap-2.5">
                   <User className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500" />
-                  <span className="font-medium text-white">{order.customer_name}</span>
+                  <div>
+                    <span className="font-medium text-white">{order.customer_name}</span>
+                    {order.account_name && (
+                      <p className="mt-0.5 text-xs text-[#FFD600]">
+                        {t('orders.accountPrefix')} {order.account_name}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Phone className="mt-0.5 h-4 w-4 shrink-0 text-neutral-500" />

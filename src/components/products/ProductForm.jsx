@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ImagePlus, Loader2, Plus, Trash2, Upload } from 'lucide-react'
 import {
   COMMON_KIDS_SIZES,
@@ -23,13 +23,18 @@ export function ProductForm({
   const isEditing = Boolean(initialData?.id)
   const resolvedSubmitLabel = submitLabel || t('common.save')
 
+  const categoryOptions = useMemo(() => {
+    const existing = initialData?.category?.trim()
+    if (existing && !PRODUCT_CATEGORIES.includes(existing)) {
+      return [existing, ...PRODUCT_CATEGORIES]
+    }
+    return PRODUCT_CATEGORIES
+  }, [initialData?.category])
+
   const [form, setForm] = useState({
     name: initialData?.name || '',
     image_url: initialData?.image_url || '',
-    category:
-      initialData?.category && PRODUCT_CATEGORIES.includes(initialData.category)
-        ? initialData.category
-        : PRODUCT_CATEGORIES[0],
+    category: initialData?.category?.trim() || PRODUCT_CATEGORIES[0],
     brand: initialData?.brand || '',
     color: initialData?.color || '',
     selling_price: initialData?.selling_price ?? '',
@@ -294,7 +299,7 @@ export function ProductForm({
                 onChange={(e) => updateField('category', e.target.value)}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD600]"
               >
-                {PRODUCT_CATEGORIES.map((cat) => (
+                {categoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {t(`categories.${cat}`) || cat}
                   </option>

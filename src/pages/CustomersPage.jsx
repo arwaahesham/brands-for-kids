@@ -4,7 +4,7 @@ import { Edit2, Eye, Loader2, Phone, Plus, Search, Trash2, Users } from 'lucide-
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useLanguage } from '../context/LanguageContext'
-import { formatCurrency, formatDate } from '../lib/constants'
+import { formatCurrency, formatDate, matchesSearch } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { deleteCustomer, fetchCustomersWithStats, upsertCustomer } from '../services/customersService'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -30,6 +30,7 @@ export function CustomersPage() {
   const [editingCustomer, setEditingCustomer] = useState(null)
   const [form, setForm] = useState({
     name: '',
+    account_name: '',
     phone: '',
     whatsapp: '',
     address: '',
@@ -57,13 +58,9 @@ export function CustomersPage() {
   }, [loadCustomers])
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return customers
-    return customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        (c.city || '').toLowerCase().includes(q)
+    if (!search.trim()) return customers
+    return customers.filter((c) =>
+      matchesSearch(search, c.name, c.account_name, c.phone, c.whatsapp, c.city, c.address)
     )
   }, [customers, search])
 
@@ -80,6 +77,7 @@ export function CustomersPage() {
     setEditingCustomer(customer)
     setForm({
       name: customer?.name || '',
+      account_name: customer?.account_name || '',
       phone: customer?.phone || '',
       whatsapp: customer?.whatsapp || '',
       address: customer?.address || '',
@@ -197,6 +195,11 @@ export function CustomersPage() {
                       >
                         {cust.name}
                       </Link>
+                      {cust.account_name && (
+                        <p className="mt-0.5 text-xs text-[#FFD600]/90">
+                          {t('orders.accountPrefix')} {cust.account_name}
+                        </p>
+                      )}
                       {cust.notes && (
                         <p className="mt-0.5 text-xs text-neutral-500 line-clamp-1">
                           {cust.notes}
@@ -302,6 +305,18 @@ export function CustomersPage() {
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#FFD600]"
                 required
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                {t('customers.accountName')}
+              </label>
+              <input
+                type="text"
+                value={form.account_name}
+                onChange={(e) => setForm((p) => ({ ...p, account_name: e.target.value }))}
+                placeholder={t('customers.accountNamePlaceholder')}
+                className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
             </div>
             <div>

@@ -4,7 +4,7 @@ import { Eye, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useLanguage } from '../context/LanguageContext'
-import { ORDER_STATUSES, formatCurrency, formatDateTime } from '../lib/constants'
+import { ORDER_STATUSES, formatCurrency, formatDateTime, matchesSearch } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { deleteOrderAtomic, fetchOrders } from '../services/ordersService'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
@@ -59,13 +59,18 @@ export function OrdersPage() {
   }, [orders])
 
   const filteredOrders = useMemo(() => {
-    const q = search.trim().toLowerCase()
     return orders.filter((o) => {
-      if (q) {
-        const match =
-          o.order_number.toLowerCase().includes(q) ||
-          o.customer_phone.toLowerCase().includes(q) ||
-          o.customer_name.toLowerCase().includes(q)
+      if (search.trim()) {
+        const match = matchesSearch(
+          search,
+          o.order_number,
+          o.customer_phone,
+          o.customer_whatsapp,
+          o.customer_name,
+          o.account_name,
+          o.customer_city,
+          o.customer_address
+        )
         if (!match) return false
       }
       if (statusFilter !== 'all' && o.status !== statusFilter) return false
@@ -248,6 +253,11 @@ export function OrdersPage() {
                       </td>
                       <td className="px-3 py-3.5">
                         <p className="font-medium text-white">{order.customer_name}</p>
+                        {order.account_name && (
+                          <p className="text-xs text-[#FFD600]/90">
+                            {t('orders.accountPrefix')} {order.account_name}
+                          </p>
+                        )}
                         <p className="text-xs text-neutral-400">
                           {order.customer_phone}
                           {order.customer_city ? ` • ${order.customer_city}` : ''}

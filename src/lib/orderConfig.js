@@ -6,6 +6,7 @@
 
 // Optional built-in fields of the order form (name, phone, address and items are always required).
 export const FORM_FIELDS = [
+  'account_name',
   'customer_whatsapp',
   'customer_city',
   'shipping_fee',
@@ -20,6 +21,7 @@ export const PRINT_OPTIONS = [
   'store_phone',
   'store_address',
   'order_date',
+  'account_name',
   'customer_whatsapp',
   'customer_city',
   'items_table',
@@ -37,6 +39,7 @@ export const CUSTOM_FIELD_TYPES = ['text', 'number']
 
 export const DEFAULT_ORDER_CONFIG = {
   form: {
+    account_name: true,
     customer_whatsapp: true,
     customer_city: true,
     shipping_fee: true,
@@ -51,6 +54,7 @@ export const DEFAULT_ORDER_CONFIG = {
       store_phone: true,
       store_address: true,
       order_date: true,
+      account_name: true,
       customer_whatsapp: true,
       customer_city: true,
       items_table: true,
@@ -69,6 +73,7 @@ export const DEFAULT_ORDER_CONFIG = {
       store_phone: true,
       store_address: false,
       order_date: true,
+      account_name: true,
       customer_whatsapp: true,
       customer_city: true,
       items_table: true,

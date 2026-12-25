@@ -103,6 +103,11 @@ export function CustomerDetailPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="rounded-2xl border border-neutral-800 bg-[#1C1C1C] p-5 space-y-3">
           <h3 className="text-sm font-semibold text-white">{t('customers.contactDetails')}</h3>
+          {customer.account_name && (
+            <p className="text-xs font-medium text-[#FFD600]">
+              {t('orders.accountPrefix')} {customer.account_name}
+            </p>
+          )}
           <div className="flex items-center gap-2.5 text-sm text-neutral-200">
             <Phone className="h-4 w-4 text-neutral-500" />
             <span className="font-mono-code">{customer.phone}</span>

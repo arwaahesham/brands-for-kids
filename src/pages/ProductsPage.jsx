@@ -5,9 +5,11 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { useLanguage } from '../context/LanguageContext'
 import {
+  PRODUCT_CATEGORIES,
   formatCurrency,
   getLowStockThreshold,
   getStockStatus,
+  matchesSearch,
 } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import { deleteProduct, fetchProductsWithSizes } from '../services/productsService'
@@ -65,14 +67,29 @@ export function ProductsPage() {
     return Array.from(set).sort()
   }, [products])
 
+  const categoryOptions = useMemo(() => {
+    const extras = products
+      .map((p) => p.category)
+      .filter((c) => c && !PRODUCT_CATEGORIES.includes(c))
+    return [...PRODUCT_CATEGORIES, ...Array.from(new Set(extras))]
+  }, [products])
+
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase()
     const list = products.filter((p) => {
-      if (q) {
-        const matchName = p.name.toLowerCase().includes(q)
-        const matchBrand = (p.brand || '').toLowerCase().includes(q)
-        const matchColor = (p.color || '').toLowerCase().includes(q)
-        if (!matchName && !matchBrand && !matchColor) return false
+      if (search.trim()) {
+        const translatedCat = p.category ? t(`categories.${p.category}`) : ''
+        const sizeLabels = (p.product_sizes || []).map((s) => s.size_label)
+        const matched = matchesSearch(
+          search,
+          p.name,
+          p.sku,
+          p.brand,
+          p.color,
+          p.category,
+          translatedCat,
+          ...sizeLabels
+        )
+        if (!matched) return false
       }
       if (categoryFilter !== 'all' && p.category !== categoryFilter) return false
       if (colorFilter !== 'all' && (p.color || '').toLowerCase() !== colorFilter.toLowerCase()) {
@@ -99,7 +116,7 @@ export function ProductsPage() {
     })
 
     return list
-  }, [products, search, categoryFilter, colorFilter, stockFilter, sortBy, threshold])
+  }, [products, search, categoryFilter, colorFilter, stockFilter, sortBy, threshold, t])
 
   const pagedProducts = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE
@@ -169,7 +186,7 @@ export function ProductsPage() {
             className="rounded-xl border border-neutral-800 bg-[#111111] px-3 py-2 text-sm text-white outline-none focus:border-[#FFD600]"
           >
             <option value="all">{t('products.allCategories')}</option>
-            {categories.map((cat) => (
+            {categoryOptions.map((cat) => (
               <option key={cat} value={cat}>
                 {t(`categories.${cat}`) || cat}
               </option>

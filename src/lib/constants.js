@@ -2,36 +2,64 @@ export const DEFAULT_CURRENCY = import.meta.env.VITE_CURRENCY || 'EGP'
 export const DEFAULT_LOW_STOCK_THRESHOLD = Number(import.meta.env.VITE_LOW_STOCK_THRESHOLD || 5)
 
 export const PRODUCT_CATEGORIES = [
-  'Girls Sets',
-  'Boys Sets',
-  'Girls Dresses',
-  'Boys T-Shirts',
-  'Baby Rompers',
-  'Pajamas & Sleepwear',
-  'Jackets & Coats',
-  'Pants & Jeans',
-  'Shoes & Footwear',
+  'Boys Sweatshirts',
+  'Girls Sweatshirts',
+  'Pajamas',
+  'Shoes',
+  'Socks',
+  'Underwear',
+  'Uggs',
+  'Jackets',
   'Accessories',
 ]
 
 export const COMMON_KIDS_SIZES = [
-  'Newborn',
-  '0-3M',
-  '3-6M',
-  '6-12M',
-  '12-18M',
-  '18-24M',
-  '2 Years',
-  '3 Years',
-  '4 Years',
-  '5 Years',
-  '6 Years',
-  '7 Years',
-  '8 Years',
-  '10 Years',
-  '12 Years',
-  '14 Years',
+  '0:1',
+  '0:3',
+  '3:6',
+  '6:9',
+  '9:12',
+  '1.5:2',
+  '2:3',
+  '3:4',
+  '4:5',
+  '5:6',
+  '6:7',
+  '7:8',
+  '8:9',
+  '9:10',
+  '10:11',
+  '11:12',
+  '12:13',
+  '13:14',
+  '14:15',
+  '2:4',
+  '4:6',
+  '6:8',
+  '8:10',
+  '10:12',
 ]
+
+export function normalizeSearchText(value) {
+  if (value === null || value === undefined) return ''
+  return String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+}
+
+export function matchesSearch(query, ...fields) {
+  const normalizedQuery = normalizeSearchText(query)
+  if (!normalizedQuery) return true
+  const tokens = normalizedQuery.split(' ').filter(Boolean)
+  if (tokens.length === 0) return true
+  const haystack = fields.map(normalizeSearchText).filter(Boolean).join(' ')
+  return tokens.every((token) => haystack.includes(token))
+}
 
 export const ORDER_STATUSES = [
   { value: 'new', label: 'New', color: 'info' },

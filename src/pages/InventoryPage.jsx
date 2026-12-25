@@ -16,6 +16,7 @@ import {
   formatDateTime,
   getLowStockThreshold,
   getStockStatus,
+  matchesSearch,
 } from '../lib/constants'
 import { getErrorMessage } from '../lib/supabase'
 import {
@@ -116,12 +117,18 @@ export function InventoryPage() {
   )
 
   const filteredStockRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
     return sizeRows.filter((r) => {
-      if (q) {
-        const match =
-          r.product_name.toLowerCase().includes(q) ||
-          r.size_label.toLowerCase().includes(q)
+      if (search.trim()) {
+        const translatedCat = r.category ? t(`categories.${r.category}`) : ''
+        const match = matchesSearch(
+          search,
+          r.product_name,
+          r.sku,
+          r.brand,
+          r.category,
+          translatedCat,
+          r.size_label
+        )
         if (!match) return false
       }
       if (categoryFilter !== 'all' && r.category !== categoryFilter) return false
@@ -131,16 +138,12 @@ export function InventoryPage() {
       if (stockFilter === 'in' && st !== 'in_stock') return false
       return true
     })
-  }, [sizeRows, search, categoryFilter, stockFilter, threshold])
+  }, [sizeRows, search, categoryFilter, stockFilter, threshold, t])
 
   const filteredMovements = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return movements
-    return movements.filter(
-      (m) =>
-        m.product_name.toLowerCase().includes(q) ||
-        m.size_label.toLowerCase().includes(q) ||
-        (m.user_name || '').toLowerCase().includes(q)
+    if (!search.trim()) return movements
+    return movements.filter((m) =>
+      matchesSearch(search, m.product_name, m.sku, m.size_label, m.user_name, m.notes)
     )
   }, [movements, search])
 

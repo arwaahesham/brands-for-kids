@@ -8,10 +8,10 @@ import {
   Trash2,
   UserCheck,
 } from 'lucide-react'
-import { ORDER_STATUSES, formatCurrency } from '../../lib/constants'
+import { ORDER_STATUSES, formatCurrency, matchesSearch } from '../../lib/constants'
 import { fetchProductsWithSizes } from '../../services/productsService'
 import { fetchStaffProfiles } from '../../services/ordersService'
-import { findCustomerByPhone } from '../../services/customersService'
+import { fetchSavedCustomers, findCustomerByPhone } from '../../services/customersService'
 import { ProductImage } from '../products/ProductImage'
 import { useToast } from '../../context/ToastContext'
 import { useLanguage } from '../../context/LanguageContext'
@@ -40,10 +40,15 @@ export function OrderForm({
 
   const [allProducts, setAllProducts] = useState([])
   const [staff, setStaff] = useState([])
+  const [savedCustomers, setSavedCustomers] = useState([])
+  const [activeCustomerField, setActiveCustomerField] = useState(null)
   const [loadingCatalog, setLoadingCatalog] = useState(true)
 
   const [customerName, setCustomerName] = useState(
     initialOrder?.customer_name || prefillCustomer?.name || ''
+  )
+  const [accountName, setAccountName] = useState(
+    initialOrder?.account_name || prefillCustomer?.account_name || ''
   )
   const [customerPhone, setCustomerPhone] = useState(
     initialOrder?.customer_phone || prefillCustomer?.phone || ''
@@ -98,11 +103,16 @@ export function OrderForm({
 
   useEffect(() => {
     let active = true
-    Promise.all([fetchProductsWithSizes(), fetchStaffProfiles()])
-      .then(([prods, staffList]) => {
+    Promise.all([
+      fetchProductsWithSizes(),
+      fetchStaffProfiles(),
+      fetchSavedCustomers().catch(() => []),
+    ])
+      .then(([prods, staffList, customersList]) => {
         if (!active) return
         setAllProducts(prods)
         setStaff(staffList)
+        setSavedCustomers(customersList)
       })
       .catch((err) => {
         toast.error(t('orders.form.catalogLoadError'), getErrorMessage(err, t))
@@ -139,6 +149,7 @@ export function OrderForm({
   }, [allProducts, isEditing, initialOrder])
 
   const handlePhoneBlur = async () => {
+    setActiveCustomerField((cur) => (cur === 'phone' ? null : cur))
     const phone = customerPhone.trim()
     if (!phone || isEditing) return
     try {
@@ -146,6 +157,7 @@ export function OrderForm({
       if (existing) {
         setMatchedCustomer(existing)
         if (!customerName.trim()) setCustomerName(existing.name || '')
+        if (!accountName.trim() && existing.account_name) setAccountName(existing.account_name)
         if (!customerWhatsapp.trim()) setCustomerWhatsapp(existing.whatsapp || '')
         if (!customerAddress.trim()) setCustomerAddress(existing.address || '')
         if (!customerCity.trim()) setCustomerCity(existing.city || '')
@@ -159,27 +171,101 @@ export function OrderForm({
 
   const applyMatchedCustomer = (cust) => {
     setCustomerName(cust.name || '')
+    setAccountName(cust.account_name || '')
+    if (cust.phone) setCustomerPhone(cust.phone)
     setCustomerWhatsapp(cust.whatsapp || '')
     setCustomerAddress(cust.address || '')
     setCustomerCity(cust.city || '')
+    setMatchedCustomer(cust)
+    setActiveCustomerField(null)
+    setErrors((p) => ({
+      ...p,
+      customer_name: '',
+      customer_phone: '',
+      customer_address: '',
+    }))
     toast.info(
       t('orders.form.customerAppliedTitle'),
       t('orders.form.customerAppliedDesc', { name: cust.name })
     )
   }
 
+  const customerSuggestions = useMemo(() => {
+    if (!activeCustomerField) return []
+    const query =
+      activeCustomerField === 'name'
+        ? customerName.trim()
+        : activeCustomerField === 'account'
+          ? accountName.trim()
+          : customerPhone.trim()
+
+    if (!query || (activeCustomerField === 'phone' && query.length < 2)) return []
+
+    return savedCustomers
+      .filter((cust) => {
+        if (activeCustomerField === 'name') {
+          return matchesSearch(query, cust.name, cust.account_name, cust.phone)
+        }
+        if (activeCustomerField === 'account') {
+          return matchesSearch(query, cust.account_name, cust.name, cust.phone)
+        }
+        return matchesSearch(query, cust.phone, cust.whatsapp, cust.name, cust.account_name)
+      })
+      .slice(0, 8)
+  }, [activeCustomerField, customerName, accountName, customerPhone, savedCustomers])
+
+  const renderCustomerSuggestions = (fieldKey) => {
+    if (activeCustomerField !== fieldKey || customerSuggestions.length === 0) return null
+    return (
+      <div className="absolute z-30 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-neutral-700 bg-[#181818] p-1 shadow-xl">
+        <p className="px-2.5 py-1 text-[11px] font-medium text-neutral-400">
+          {t('orders.form.savedCustomerTitle')}
+        </p>
+        {customerSuggestions.map((cust) => (
+          <button
+            key={cust.id}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              applyMatchedCustomer(cust)
+            }}
+            className="flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-start text-xs transition-colors hover:bg-neutral-800"
+          >
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-white">{cust.name}</p>
+              {cust.account_name && (
+                <p className="truncate text-[11px] text-[#FFD600]">{cust.account_name}</p>
+              )}
+              {cust.address && (
+                <p className="truncate text-[11px] text-neutral-400">{cust.address}</p>
+              )}
+            </div>
+            <span className="font-mono-code shrink-0 text-[11px] text-neutral-300" dir="ltr">
+              {cust.phone}
+            </span>
+          </button>
+        ))}
+      </div>
+    )
+  }
+
   const filteredProducts = useMemo(() => {
-    const q = productSearch.trim().toLowerCase()
-    const list = q
-      ? activeProducts.filter(
-          (p) =>
-            p.name.toLowerCase().includes(q) ||
-            (p.brand || '').toLowerCase().includes(q) ||
-            (p.category || '').toLowerCase().includes(q)
-        )
-      : activeProducts
-    return list.slice(0, 12)
-  }, [activeProducts, productSearch])
+    if (!productSearch.trim()) return activeProducts
+    return activeProducts.filter((p) => {
+      const translatedCat = p.category ? t(`categories.${p.category}`) : ''
+      const sizeLabels = (p.product_sizes || []).map((s) => s.size_label)
+      return matchesSearch(
+        productSearch,
+        p.name,
+        p.sku,
+        p.brand,
+        p.color,
+        p.category,
+        translatedCat,
+        ...sizeLabels
+      )
+    })
+  }, [activeProducts, productSearch, t])
 
   const addProductItem = (product) => {
     const sizes = product.product_sizes || []
@@ -317,6 +403,7 @@ export function OrderForm({
     try {
       await onSubmit({
         customer_name: customerName.trim(),
+        account_name: accountName.trim(),
         customer_phone: customerPhone.trim(),
         customer_whatsapp: customerWhatsapp.trim(),
         customer_address: customerAddress.trim(),
@@ -355,7 +442,7 @@ export function OrderForm({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
+            <div className="relative">
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
                 {t('orders.form.phoneLabel')} <span className="text-red-400">*</span>
               </label>
@@ -363,37 +450,65 @@ export function OrderForm({
                 type="tel"
                 dir="ltr"
                 value={customerPhone}
+                onFocus={() => setActiveCustomerField('phone')}
                 onChange={(e) => {
                   setCustomerPhone(e.target.value)
+                  setActiveCustomerField('phone')
                   if (errors.customer_phone) setErrors((p) => ({ ...p, customer_phone: '' }))
                 }}
                 onBlur={handlePhoneBlur}
                 placeholder={t('orders.form.phonePlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
+              {renderCustomerSuggestions('phone')}
               {errors.customer_phone && (
                 <p className="mt-1 text-xs text-red-400">{errors.customer_phone}</p>
               )}
             </div>
 
-            <div>
+            <div className="relative">
               <label className="mb-1.5 block text-xs font-medium text-neutral-300">
                 {t('orders.form.nameLabel')} <span className="text-red-400">*</span>
               </label>
               <input
                 type="text"
                 value={customerName}
+                onFocus={() => setActiveCustomerField('name')}
+                onBlur={() => setActiveCustomerField((cur) => (cur === 'name' ? null : cur))}
                 onChange={(e) => {
                   setCustomerName(e.target.value)
+                  setActiveCustomerField('name')
                   if (errors.customer_name) setErrors((p) => ({ ...p, customer_name: '' }))
                 }}
                 placeholder={t('orders.form.namePlaceholder')}
                 className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
               />
+              {renderCustomerSuggestions('name')}
               {errors.customer_name && (
                 <p className="mt-1 text-xs text-red-400">{errors.customer_name}</p>
               )}
             </div>
+
+            {formCfg.account_name && (
+              <div className="relative">
+                <label className="mb-1.5 block text-xs font-medium text-neutral-300">
+                  {t('orders.form.accountNameLabel')}
+                </label>
+                <input
+                  type="text"
+                  value={accountName}
+                  onFocus={() => setActiveCustomerField('account')}
+                  onBlur={() => setActiveCustomerField((cur) => (cur === 'account' ? null : cur))}
+                  onChange={(e) => {
+                    setAccountName(e.target.value)
+                    setActiveCustomerField('account')
+                  }}
+                  placeholder={t('orders.form.accountNamePlaceholder')}
+                  className="w-full rounded-xl border border-neutral-800 bg-[#111111] px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none focus:border-[#FFD600]"
+                />
+                {renderCustomerSuggestions('account')}
+              </div>
+            )}
 
             {formCfg.customer_whatsapp && (
               <div>

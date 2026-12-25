@@ -124,6 +124,7 @@ CREATE TRIGGER trg_product_sizes_updated_at
 CREATE TABLE IF NOT EXISTS public.customers (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name text NOT NULL,
+  account_name text NOT NULL DEFAULT '',
   phone text NOT NULL UNIQUE,
   whatsapp text NOT NULL DEFAULT '',
   address text NOT NULL DEFAULT '',
@@ -135,6 +136,7 @@ CREATE TABLE IF NOT EXISTS public.customers (
 
 CREATE INDEX IF NOT EXISTS idx_customers_phone ON public.customers (phone);
 CREATE INDEX IF NOT EXISTS idx_customers_name ON public.customers (name);
+CREATE INDEX IF NOT EXISTS idx_customers_account_name ON public.customers (account_name);
 CREATE INDEX IF NOT EXISTS idx_customers_city ON public.customers (city);
 
 DROP TRIGGER IF EXISTS trg_customers_updated_at ON public.customers;
@@ -150,6 +152,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   order_number text NOT NULL UNIQUE,
   customer_id uuid REFERENCES public.customers(id) ON DELETE SET NULL,
   customer_name text NOT NULL,
+  account_name text NOT NULL DEFAULT '',
   customer_phone text NOT NULL,
   customer_whatsapp text NOT NULL DEFAULT '',
   customer_address text NOT NULL,
@@ -173,6 +176,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
 CREATE INDEX IF NOT EXISTS idx_orders_order_number ON public.orders (order_number);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON public.orders (customer_id);
 CREATE INDEX IF NOT EXISTS idx_orders_customer_phone ON public.orders (customer_phone);
+CREATE INDEX IF NOT EXISTS idx_orders_account_name ON public.orders (account_name);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON public.orders (status);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders (created_at DESC);
 
@@ -973,7 +977,8 @@ CREATE OR REPLACE FUNCTION public.update_order_atomic(
   p_discount numeric,
   p_notes text,
   p_assigned_moderator_id uuid,
-  p_items jsonb
+  p_items jsonb,
+  p_account_name text DEFAULT ''
 )
 RETURNS public.orders
 LANGUAGE plpgsql
@@ -1020,15 +1025,24 @@ BEGIN
   v_clean_phone := regexp_replace(trim(COALESCE(p_customer_phone, '')), '\s+', '', 'g');
   SELECT id INTO v_customer_id FROM public.customers WHERE phone = v_clean_phone LIMIT 1;
   IF v_customer_id IS NULL AND v_clean_phone <> '' THEN
-    INSERT INTO public.customers (name, phone, whatsapp, address, city)
+    INSERT INTO public.customers (name, account_name, phone, whatsapp, address, city)
     VALUES (
       trim(p_customer_name),
+      trim(COALESCE(p_account_name, '')),
       v_clean_phone,
       trim(COALESCE(p_customer_whatsapp, '')),
       trim(COALESCE(p_customer_address, '')),
       trim(COALESCE(p_customer_city, ''))
     )
     RETURNING id INTO v_customer_id;
+  ELSIF v_customer_id IS NOT NULL THEN
+    UPDATE public.customers
+    SET name = COALESCE(NULLIF(trim(p_customer_name), ''), name),
+        account_name = CASE WHEN trim(COALESCE(p_account_name, '')) <> '' THEN trim(p_account_name) ELSE account_name END,
+        whatsapp = CASE WHEN trim(COALESCE(p_customer_whatsapp, '')) <> '' THEN trim(p_customer_whatsapp) ELSE whatsapp END,
+        address = CASE WHEN trim(COALESCE(p_customer_address, '')) <> '' THEN trim(p_customer_address) ELSE address END,
+        city = CASE WHEN trim(COALESCE(p_customer_city, '')) <> '' THEN trim(p_customer_city) ELSE city END
+    WHERE id = v_customer_id;
   END IF;
 
   -- If stock was previously deducted, temporarily restore it before replacing items
@@ -1137,6 +1151,7 @@ BEGIN
   UPDATE public.orders
   SET customer_id = COALESCE(v_customer_id, customer_id),
       customer_name = trim(p_customer_name),
+      account_name = trim(COALESCE(p_account_name, '')),
       customer_phone = v_clean_phone,
       customer_whatsapp = trim(COALESCE(p_customer_whatsapp, '')),
       customer_address = trim(COALESCE(p_customer_address, '')),

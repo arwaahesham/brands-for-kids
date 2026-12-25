@@ -63,6 +63,11 @@ export function OrderPrintSheet({ order, type, settings, currency }) {
           {isWaybill ? t('orderConfig.doc_recipient') : t('orders.customerInfo')}
         </p>
         <p className="text-base font-semibold">{order.customer_name}</p>
+        {opt.account_name && order.account_name && (
+          <p className="mt-0.5 text-xs text-neutral-700">
+            {t('orders.accountPrefix')} {order.account_name}
+          </p>
+        )}
         <p dir="ltr" className="font-mono-code text-start">
           {order.customer_phone}
         </p>

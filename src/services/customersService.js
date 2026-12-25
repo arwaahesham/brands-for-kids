@@ -76,6 +76,26 @@ export async function fetchCustomerById(customerId) {
   }
 }
 
+export async function fetchSavedCustomers() {
+  const { data, error } = await supabase
+    .from('customers')
+    .select('id, name, account_name, phone, whatsapp, address, city')
+    .order('updated_at', { ascending: false })
+
+  if (error) {
+    if (error.code === '42703' || String(error.message || '').includes('account_name')) {
+      const retry = await supabase
+        .from('customers')
+        .select('id, name, phone, whatsapp, address, city')
+        .order('updated_at', { ascending: false })
+      if (retry.error) throw retry.error
+      return retry.data || []
+    }
+    throw error
+  }
+  return data || []
+}
+
 export async function findCustomerByPhone(phone) {
   const clean = normalizePhone(phone)
   if (!clean) return null
@@ -93,6 +113,7 @@ export async function upsertCustomer(payload, customerId = null) {
   const cleanPhone = normalizePhone(payload.phone)
   const record = {
     name: payload.name.trim(),
+    account_name: payload.account_name?.trim() || '',
     phone: cleanPhone,
     whatsapp: payload.whatsapp?.trim() || '',
     address: payload.address?.trim() || '',
